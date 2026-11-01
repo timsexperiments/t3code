@@ -62,7 +62,10 @@ vi.mock("../settings/settings-navigation", () => ({
 }));
 vi.mock("../workspace/workspace-selection-store", () => ({ workspaceHasColumns: () => false }));
 vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
-vi.mock("./EnvironmentBrowserSignIn", () => ({ EnvironmentBrowserSignIn: () => null }));
+vi.mock("./EnvironmentBrowserSignIn", () => ({
+  EnvironmentBrowserSignIn: () => null,
+  useEnvironmentBrowserSession: () => ({ ensureSession: async () => "ready" }),
+}));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),

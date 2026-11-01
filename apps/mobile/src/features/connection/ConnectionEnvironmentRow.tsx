@@ -1,4 +1,4 @@
-import { EnvironmentBrowserSignIn } from "./EnvironmentBrowserSignIn";
+import { EnvironmentBrowserSignIn, useEnvironmentBrowserSession } from "./EnvironmentBrowserSignIn";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -50,6 +50,8 @@ export function ConnectionEnvironmentRow(props: {
     updates: { readonly label: string; readonly displayUrl: string },
   ) => Promise<AtomCommandResult<unknown, unknown>>;
 }) {
+  const browserSession = useEnvironmentBrowserSession();
+  const [checkingSession, setCheckingSession] = useState(false);
   const [label, setLabel] = useState(props.environment.environmentLabel);
   const [url, setUrl] = useState(props.environment.displayUrl);
   const serverConfig = useAtomValue(
@@ -89,6 +91,25 @@ export function ConnectionEnvironmentRow(props: {
       "Could not update environment",
       error instanceof Error ? error.message : "The environment could not be updated.",
     );
+  };
+
+  const reconnect = async () => {
+    if (checkingSession) return;
+    setCheckingSession(true);
+    try {
+      if (!props.environment.isRelayManaged) {
+        const result = await browserSession.ensureSession(props.environment.displayUrl);
+        if (result === "cancelled") return;
+      }
+      props.onReconnect(props.environment.environmentId);
+    } catch (error) {
+      Dialog.alert(
+        "Could not reconnect",
+        error instanceof Error ? error.message : "Check the environment and try again.",
+      );
+    } finally {
+      setCheckingSession(false);
+    }
   };
 
   return (
@@ -236,10 +257,13 @@ export function ConnectionEnvironmentRow(props: {
             </>
           )}
 
-          <EnvironmentBrowserSignIn
-            address={props.environment.displayUrl}
-            onSignedIn={() => props.onReconnect(props.environment.environmentId)}
-          />
+          {!props.environment.isRelayManaged ? (
+            <EnvironmentBrowserSignIn
+              address={props.environment.displayUrl}
+              onSignedIn={() => props.onReconnect(props.environment.environmentId)}
+              onSignedOut={() => props.onSetEnabled(props.environment.environmentId, false)}
+            />
+          ) : null}
           {Platform.OS === "android" ? (
             <View className="flex-row items-center justify-end gap-2">
               {props.environment.isRelayManaged ? null : (
@@ -258,8 +282,8 @@ export function ConnectionEnvironmentRow(props: {
                 accessibilityLabel="Reconnect environment"
                 icon="arrow.clockwise"
                 variant="tonal"
-                disabled={!enabled}
-                onPress={() => props.onReconnect(props.environment.environmentId)}
+                disabled={!enabled || checkingSession}
+                onPress={() => void reconnect()}
               />
               <IconButton
                 accessibilityLabel="Remove environment"
@@ -290,10 +314,10 @@ export function ConnectionEnvironmentRow(props: {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Reconnect environment"
-                accessibilityState={{ disabled: !enabled }}
+                accessibilityState={{ disabled: !enabled || checkingSession }}
                 className="h-[42px] w-[42px] items-center justify-center rounded-[14px] border border-input-border bg-input active:opacity-70 disabled:opacity-40"
-                disabled={!enabled}
-                onPress={() => props.onReconnect(props.environment.environmentId)}
+                disabled={!enabled || checkingSession}
+                onPress={() => void reconnect()}
               >
                 <SymbolView
                   name="arrow.clockwise"

@@ -1,4 +1,4 @@
-import { EnvironmentBrowserSignIn } from "./EnvironmentBrowserSignIn";
+import { EnvironmentBrowserSignIn, useEnvironmentBrowserSession } from "./EnvironmentBrowserSignIn";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -66,6 +66,7 @@ function PairingForm({
 }) {
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
     useRemoteConnections();
+  const browserSession = useEnvironmentBrowserSession();
   const navigation = useNavigation();
   const routeName = useRoute().name;
   const insets = useSafeAreaInsets();
@@ -158,7 +159,23 @@ function PairingForm({
     setSubmitError(null);
     setIsSubmitting(true);
     onChangeConnectionPairingUrl(pairingUrl);
-    const outcome = await onConnectPress(pairingUrl, routeFor);
+    let outcome;
+    try {
+      const result = await browserSession.ensureSession(
+        buildPairingUrl(hostInput, codeInput || "probe"),
+      );
+      if (result === "cancelled") {
+        setIsSubmitting(false);
+        return;
+      }
+      outcome = await onConnectPress(pairingUrl, routeFor);
+    } catch (error) {
+      setIsSubmitting(false);
+      setSubmitError(
+        error instanceof Error ? error.message : "Could not connect to the environment.",
+      );
+      return;
+    }
     setIsSubmitting(false);
     setSubmitError(outcome.error);
     void Haptics.notificationAsync(
@@ -255,7 +272,7 @@ function PairingForm({
             </Text>
           </View>
 
-          <EnvironmentBrowserSignIn address={hostInput} />
+          {pairingConnectionError ? <EnvironmentBrowserSignIn address={hostInput} /> : null}
 
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>
