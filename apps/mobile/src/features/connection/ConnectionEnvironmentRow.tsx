@@ -260,7 +260,13 @@ export function ConnectionEnvironmentRow(props: {
           {!props.environment.isRelayManaged ? (
             <EnvironmentBrowserSignIn
               address={props.environment.displayUrl}
-              onSignedIn={() => props.onReconnect(props.environment.environmentId)}
+              onSignedIn={() => {
+                if (props.environment.isEnabled) {
+                  props.onReconnect(props.environment.environmentId);
+                } else {
+                  props.onSetEnabled(props.environment.environmentId, true);
+                }
+              }}
               onSignedOut={() => props.onSetEnabled(props.environment.environmentId, false)}
             />
           ) : null}
