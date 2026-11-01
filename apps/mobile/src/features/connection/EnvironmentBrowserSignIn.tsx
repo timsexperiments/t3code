@@ -88,6 +88,8 @@ export function EnvironmentBrowserSignIn(props: {
             </View>
             <WebView
               source={{ uri: origin }}
+              // Cloudflare verification uses srcdoc frames, which WebView blocks by default.
+              originWhitelist={["https://*", "about:blank", "about:srcdoc"]}
               sharedCookiesEnabled
               thirdPartyCookiesEnabled
               setSupportMultipleWindows={false}
