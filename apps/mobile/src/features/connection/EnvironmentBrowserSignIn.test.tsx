@@ -15,7 +15,7 @@ vi.mock("../../persistence/imperative", () => ({
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn(), confirm: vi.fn() }));
 vi.mock("../../components/ui/Menu", () => ({
   Menu: ({ children }: { children: ReactNode }) => (
-    <div aria-label="Website sign-in options">{children}</div>
+    <div aria-label="Environment sign-in options">{children}</div>
   ),
 }));
 vi.mock("../../components/ui/ListRowLayout", () => ({
@@ -166,7 +166,7 @@ it("keeps website controls hidden for a public HTTPS environment", async () => {
   using screen = setup();
   await act(async () => button(screen.container, "Connect").click());
   expect(screen.container.querySelector("output")?.textContent).toBe("ready");
-  expect(screen.container.querySelector('[aria-label="Website sign-in options"]')).toBeNull();
+  expect(screen.container.querySelector('[aria-label="Environment sign-in options"]')).toBeNull();
 });
 
 it("remembers a detected login gate without forgetting other hosts", async () => {
@@ -186,7 +186,9 @@ it("remembers a detected login gate without forgetting other hosts", async () =>
   using screen = setup();
   await act(async () => button(screen.container, "Connect").click());
   await act(async () => button(screen.container, "Cancel sign-in").click());
-  expect(screen.container.querySelector('[aria-label="Website sign-in options"]')).not.toBeNull();
+  expect(
+    screen.container.querySelector('[aria-label="Environment sign-in options"]'),
+  ).not.toBeNull();
   expect(saved.environmentBrowserSignInOrigins).toEqual([
     "https://other.example.test",
     "https://host.example.test",
@@ -197,11 +199,13 @@ it("restores website management for a host that needed sign-in in an earlier app
   const loaded = Promise.withResolvers<Preferences.Preferences>();
   using _load = vi.spyOn(Preferences, "loadPreferences").mockReturnValueOnce(loaded.promise);
   using screen = setup();
-  expect(screen.container.querySelector('[aria-label="Website sign-in options"]')).toBeNull();
+  expect(screen.container.querySelector('[aria-label="Environment sign-in options"]')).toBeNull();
   await act(async () =>
     loaded.resolve({ environmentBrowserSignInOrigins: ["https://host.example.test"] }),
   );
-  expect(screen.container.querySelector('[aria-label="Website sign-in options"]')).not.toBeNull();
+  expect(
+    screen.container.querySelector('[aria-label="Environment sign-in options"]'),
+  ).not.toBeNull();
 });
 
 it.each([
@@ -222,9 +226,9 @@ it.each([
       "https://host.example.test/.well-known/t3/environment",
       expect.objectContaining({ credentials: "omit" }),
     );
-    expect(screen.container.querySelector('[aria-label="Website sign-in options"]') !== null).toBe(
-      visible,
-    );
+    expect(
+      screen.container.querySelector('[aria-label="Environment sign-in options"]') !== null,
+    ).toBe(visible);
     expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
   },
 );

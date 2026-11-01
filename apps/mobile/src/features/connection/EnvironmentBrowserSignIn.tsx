@@ -296,8 +296,8 @@ export function EnvironmentBrowserSignIn(props: {
     <Menu
       accessible
       accessibilityRole="button"
-      accessibilityLabel="Website sign-in options"
-      title="Website sign-in"
+      accessibilityLabel="Environment sign-in options"
+      title="Environment sign-in"
       actions={[
         {
           id: "signin",
@@ -317,9 +317,9 @@ export function EnvironmentBrowserSignIn(props: {
         if (nativeEvent.event === "signin") void openSignIn();
         if (nativeEvent.event === "signout")
           Dialog.confirm({
-            title: "Sign out of website?",
+            title: "Sign out of environment?",
             message:
-              "This turns off the connection and clears its website sign-in. Other environments on the same domain may also need to sign in again. Your T3 pairing is kept.",
+              "This turns off the connection and clears its sign-in session. Other environments on the same domain may also need to sign in again. Your T3 pairing is kept.",
             confirmText: "Sign out",
             destructive: true,
             onConfirm: () => void clearSession(),
@@ -327,7 +327,7 @@ export function EnvironmentBrowserSignIn(props: {
       }}
     >
       <ListRowLayout
-        label="Website sign-in"
+        label="Environment sign-in"
         icon="globe"
         disabled={busy}
         accessory={
