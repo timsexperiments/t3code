@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { requireNativeModule } from "expo";
@@ -6,6 +14,11 @@ import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Sheet";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { AppText } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
+import { Menu } from "../../components/ui/Menu";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { loadPreferences, updatePreferences } from "../../persistence/imperative";
 import { browserSessionOrigin, checkBrowserSession } from "./browserSession";
 
 const session = requireNativeModule<{
@@ -18,9 +31,15 @@ type SignInResult = "ready" | "cancelled";
 const BrowserSessionContext = createContext<{
   ensureSession: (address: string) => Promise<SignInResult>;
   signIn: (origin: string) => Promise<SignInResult>;
+  knownOrigins: ReadonlySet<string>;
+  remember: (origin: string) => void;
 } | null>(null);
 
-async function check(origin: string, signal?: AbortSignal) {
+async function check(
+  origin: string,
+  signal?: AbortSignal,
+  credentials: "include" | "omit" = "include",
+) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
@@ -29,6 +48,7 @@ async function check(origin: string, signal?: AbortSignal) {
   try {
     return await checkBrowserSession({
       origin,
+      credentials,
       synchronizeCookies: (url) => session.updateBrowserSession(url, false),
       fetch,
       signal: controller.signal,
@@ -50,9 +70,37 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
   const pending = useRef<PendingSignIn | null>(null);
   const nextId = useRef(0);
   const mounted = useRef(true);
+  const [knownOrigins, setKnownOrigins] = useState<ReadonlySet<string>>(() => new Set());
+
+  const remember = (origin: string) => {
+    setKnownOrigins((current) => (current.has(origin) ? current : new Set([...current, origin])));
+    void updatePreferences((current) => ({
+      environmentBrowserSignInOrigins: [
+        ...new Set([...(current.environmentBrowserSignInOrigins ?? []), origin]),
+      ],
+    })).catch(() => undefined);
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the per-host website sign-in hint from device preferences
+  useEffect(() => {
+    let active = true;
+    void loadPreferences()
+      .then((preferences) => {
+        if (active)
+          setKnownOrigins(
+            (current) =>
+              new Set([...current, ...(preferences.environmentBrowserSignInOrigins ?? [])]),
+          );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const finish = (completed: PendingSignIn, result: SignInResult) => {
     if (pending.current !== completed) return;
+    if (result === "ready") remember(completed.origin);
     pending.current = null;
     setRequest(null);
     completed.resolve.forEach((resolve) => resolve(result));
@@ -91,11 +139,12 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
     if (!mounted.current) return "cancelled";
     if (result.kind === "ready") return "ready";
     if (result.kind === "unavailable") throw new Error(result.message);
+    remember(target);
     return signIn(target);
   };
 
   return (
-    <BrowserSessionContext value={{ ensureSession, signIn }}>
+    <BrowserSessionContext value={{ ensureSession, signIn, knownOrigins, remember }}>
       {props.children}
       {request ? (
         <BrowserSignInSheet
@@ -190,40 +239,106 @@ function BrowserSignInSheet(props: {
   );
 }
 
+// Detect older saved connections too, without clearing the user's existing session.
+export function useDetectEnvironmentBrowserSignIn(address: string | null) {
+  const { knownOrigins, remember } = useEnvironmentBrowserSession();
+  const origin = address === null ? null : browserSessionOrigin(address);
+  const known = origin !== null && knownOrigins.has(origin);
+  const rememberDetectedOrigin = useEffectEvent(remember);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- checks an expanded saved host anonymously so pre-existing cookies do not hide its sign-in controls
+  useEffect(() => {
+    if (!supported || origin === null || known) return;
+    const controller = new AbortController();
+    void check(origin, controller.signal, "omit").then((result) => {
+      if (!controller.signal.aborted && result.kind === "sign-in-required") {
+        rememberDetectedOrigin(origin);
+      }
+    });
+    return () => controller.abort();
+  }, [origin, known]);
+}
+
 export function EnvironmentBrowserSignIn(props: {
   readonly address: string;
+  readonly recovery?: boolean;
   readonly onSignedIn?: () => void;
   readonly onSignedOut?: () => void;
 }) {
-  const { signIn } = useEnvironmentBrowserSession();
+  const { signIn, knownOrigins } = useEnvironmentBrowserSession();
   const origin = browserSessionOrigin(props.address);
-  const [error, setError] = useState<string | null>(null);
-  if (origin === null || !supported) return null;
+  const [busy, setBusy] = useState(false);
+  if (origin === null || !supported || (!props.recovery && !knownOrigins.has(origin))) return null;
+
+  const clearSession = async () => {
+    setBusy(true);
+    try {
+      await session.updateBrowserSession(origin, true);
+      props.onSignedOut?.();
+    } catch {
+      Dialog.alert("Could not sign out", "The website session could not be cleared. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openSignIn = async () => {
+    setBusy(true);
+    try {
+      const result = await signIn(origin);
+      if (result === "ready") props.onSignedIn?.();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <View className="gap-2">
-      <Button
-        label="Sign in to environment"
-        onPress={() => {
-          void signIn(origin).then((result) => {
-            if (result === "ready") props.onSignedIn?.();
+    <Menu
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel="Website sign-in options"
+      title="Website sign-in"
+      actions={[
+        {
+          id: "signin",
+          title: "Sign in",
+          image: "person.crop.circle",
+          attributes: { disabled: busy },
+        },
+        {
+          id: "signout",
+          title: "Sign out",
+          image: "rectangle.portrait.and.arrow.right",
+          attributes: { destructive: true, disabled: busy },
+        },
+      ]}
+      onPressAction={({ nativeEvent }) => {
+        if (busy) return;
+        if (nativeEvent.event === "signin") void openSignIn();
+        if (nativeEvent.event === "signout")
+          Dialog.confirm({
+            title: "Sign out of website?",
+            message:
+              "This turns off the connection and clears its website sign-in. Other environments on the same domain may also need to sign in again. Your T3 pairing is kept.",
+            confirmText: "Sign out",
+            destructive: true,
+            onConfirm: () => void clearSession(),
           });
-        }}
+      }}
+    >
+      <ListRowLayout
+        label="Website sign-in"
+        icon="globe"
+        disabled={busy}
+        accessory={
+          <SymbolView
+            name="ellipsis"
+            size={18}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+          />
+        }
       />
-      <Button
-        label="Sign out of environment"
-        onPress={() => {
-          setError(null);
-          void session
-            .updateBrowserSession(origin, true)
-            .then(() => props.onSignedOut?.())
-            .catch(() => setError("Could not clear this browser session."));
-        }}
-      />
-      <AppText>
-        Signing out also clears cookies shared with other environments on this domain.
-      </AppText>
-      {error ? <ErrorBanner message={error} /> : null}
-    </View>
+    </Menu>
   );
 }

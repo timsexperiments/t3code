@@ -100,3 +100,18 @@ it("reports network and cookie-store failures without treating them as login gat
     }),
   ).toMatchObject({ kind: "unavailable" });
 });
+
+it("detects a login gate without reading or clearing an existing cookie session", async () => {
+  const synchronizeCookies = vi.fn(async () => {});
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(new Response("Sign in", { headers: { "content-type": "text/html" } }));
+  expect(
+    await checkBrowserSession({ origin, synchronizeCookies, fetch, credentials: "omit" }),
+  ).toEqual({ kind: "sign-in-required" });
+  expect(synchronizeCookies).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledWith(
+    `${origin}/.well-known/t3/environment`,
+    expect.objectContaining({ credentials: "omit" }),
+  );
+});

@@ -22,11 +22,12 @@ export async function checkBrowserSession(input: {
   readonly synchronizeCookies: (origin: string) => Promise<void>;
   readonly fetch: typeof fetch;
   readonly signal?: AbortSignal;
+  readonly credentials?: "include" | "omit";
 }): Promise<BrowserSessionCheck> {
   try {
-    await input.synchronizeCookies(input.origin);
+    if (input.credentials !== "omit") await input.synchronizeCookies(input.origin);
     const response = await input.fetch(`${input.origin}/.well-known/t3/environment`, {
-      credentials: "include",
+      credentials: input.credentials ?? "include",
       cache: "no-store",
       redirect: "follow",
       signal: input.signal,

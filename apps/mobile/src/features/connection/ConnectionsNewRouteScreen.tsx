@@ -272,7 +272,9 @@ function PairingForm({
             </Text>
           </View>
 
-          {pairingConnectionError ? <EnvironmentBrowserSignIn address={hostInput} /> : null}
+          {pairingConnectionError ? (
+            <EnvironmentBrowserSignIn address={hostInput} recovery />
+          ) : null}
 
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>
