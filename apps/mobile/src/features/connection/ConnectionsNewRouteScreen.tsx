@@ -1,4 +1,4 @@
-import { EnvironmentBrowserSignIn, useEnvironmentBrowserSession } from "./EnvironmentBrowserSignIn";
+import { useEnvironmentBrowserSession } from "./EnvironmentBrowserSignIn";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -271,10 +271,6 @@ function PairingForm({
                 "For machines on your local network or tailnet. The machine keeps its own provider credentials."}
             </Text>
           </View>
-
-          {pairingConnectionError ? (
-            <EnvironmentBrowserSignIn address={hostInput} recovery />
-          ) : null}
 
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>

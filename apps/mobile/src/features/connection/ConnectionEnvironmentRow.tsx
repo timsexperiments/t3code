@@ -1,8 +1,4 @@
-import {
-  EnvironmentBrowserSignIn,
-  useEnvironmentBrowserSession,
-  useDetectEnvironmentBrowserSignIn,
-} from "./EnvironmentBrowserSignIn";
+import { EnvironmentBrowserSignIn, useEnvironmentBrowserSession } from "./EnvironmentBrowserSignIn";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -55,9 +51,6 @@ export function ConnectionEnvironmentRow(props: {
   ) => Promise<AtomCommandResult<unknown, unknown>>;
 }) {
   const browserSession = useEnvironmentBrowserSession();
-  useDetectEnvironmentBrowserSignIn(
-    props.expanded && !props.environment.isRelayManaged ? props.environment.displayUrl : null,
-  );
   const [checkingSession, setCheckingSession] = useState(false);
   const [label, setLabel] = useState(props.environment.environmentLabel);
   const [url, setUrl] = useState(props.environment.displayUrl);

@@ -18,7 +18,6 @@ import * as Dialog from "../../components/ui/Dialog";
 import { Menu } from "../../components/ui/Menu";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { loadPreferences, updatePreferences } from "../../persistence/imperative";
 import { browserSessionOrigin, checkBrowserSession } from "./browserSession";
 
 const session = requireNativeModule<{
@@ -74,29 +73,7 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
 
   const remember = (origin: string) => {
     setKnownOrigins((current) => (current.has(origin) ? current : new Set([...current, origin])));
-    void updatePreferences((current) => ({
-      environmentBrowserSignInOrigins: [
-        ...new Set([...(current.environmentBrowserSignInOrigins ?? []), origin]),
-      ],
-    })).catch(() => undefined);
   };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the per-host website sign-in hint from device preferences
-  useEffect(() => {
-    let active = true;
-    void loadPreferences()
-      .then((preferences) => {
-        if (active)
-          setKnownOrigins(
-            (current) =>
-              new Set([...current, ...(preferences.environmentBrowserSignInOrigins ?? [])]),
-          );
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const finish = (completed: PendingSignIn, result: SignInResult) => {
     if (pending.current !== completed) return;
@@ -137,8 +114,8 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
     if (!supported || target === null) return "ready";
     const result = await check(target);
     if (!mounted.current) return "cancelled";
-    if (result.kind === "ready") return "ready";
-    if (result.kind === "unavailable") throw new Error(result.message);
+    // Pairing and reconnect own network errors and protocol compatibility checks.
+    if (result.kind !== "sign-in-required") return "ready";
     remember(target);
     return signIn(target);
   };
@@ -239,14 +216,18 @@ function BrowserSignInSheet(props: {
   );
 }
 
-// Detect older saved connections too, without clearing the user's existing session.
-export function useDetectEnvironmentBrowserSignIn(address: string | null) {
-  const { knownOrigins, remember } = useEnvironmentBrowserSession();
-  const origin = address === null ? null : browserSessionOrigin(address);
+export function EnvironmentBrowserSignIn(props: {
+  readonly address: string;
+  readonly onSignedIn?: () => void;
+  readonly onSignedOut?: () => void;
+}) {
+  const { signIn, knownOrigins, remember } = useEnvironmentBrowserSession();
+  const origin = browserSessionOrigin(props.address);
+  const [busy, setBusy] = useState(false);
   const known = origin !== null && knownOrigins.has(origin);
   const rememberDetectedOrigin = useEffectEvent(remember);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- checks an expanded saved host anonymously so pre-existing cookies do not hide its sign-in controls
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- detects protected saved hosts even when a valid cookie already exists
   useEffect(() => {
     if (!supported || origin === null || known) return;
     const controller = new AbortController();
@@ -257,18 +238,8 @@ export function useDetectEnvironmentBrowserSignIn(address: string | null) {
     });
     return () => controller.abort();
   }, [origin, known]);
-}
 
-export function EnvironmentBrowserSignIn(props: {
-  readonly address: string;
-  readonly recovery?: boolean;
-  readonly onSignedIn?: () => void;
-  readonly onSignedOut?: () => void;
-}) {
-  const { signIn, knownOrigins } = useEnvironmentBrowserSession();
-  const origin = browserSessionOrigin(props.address);
-  const [busy, setBusy] = useState(false);
-  if (origin === null || !supported || (!props.recovery && !knownOrigins.has(origin))) return null;
+  if (origin === null || !supported || !known) return null;
 
   const clearSession = async () => {
     setBusy(true);

@@ -1,17 +1,12 @@
 import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import * as Preferences from "../../persistence/imperative";
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("expo", () => ({ requireNativeModule: () => ({ updateBrowserSession: async () => {} }) }));
-vi.mock("../../persistence/imperative", () => ({
-  loadPreferences: vi.fn(async () => ({})),
-  updatePreferences: vi.fn(async () => {}),
-}));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn(), confirm: vi.fn() }));
 vi.mock("../../components/ui/Menu", () => ({
   Menu: ({ children }: { children: ReactNode }) => (
@@ -56,11 +51,10 @@ import {
   EnvironmentBrowserSessionProvider,
   EnvironmentBrowserSignIn,
   useEnvironmentBrowserSession,
-  useDetectEnvironmentBrowserSignIn,
 } from "./EnvironmentBrowserSignIn";
 
 function Harness(props: { expandedAddress?: string }) {
-  useDetectEnvironmentBrowserSignIn(props.expandedAddress ?? null);
+  const [inspect, setInspect] = useState(false);
   const { ensureSession } = useEnvironmentBrowserSession();
   const [result, setResult] = useState("not connected");
   return (
@@ -73,7 +67,10 @@ function Harness(props: { expandedAddress?: string }) {
         Connect
       </button>
       <output>{result}</output>
-      <EnvironmentBrowserSignIn address="https://host.example.test" />
+      <button onClick={() => setInspect(true)}>Inspect environment</button>
+      {props.expandedAddress || inspect ? (
+        <EnvironmentBrowserSignIn address={props.expandedAddress ?? "https://host.example.test"} />
+      ) : null}
     </>
   );
 }
@@ -158,54 +155,30 @@ it("ignores verification that finishes after the user cancelled", async () => {
   expect(screen.container.querySelector("output")?.textContent).toBe("cancelled");
 });
 
-it("keeps website controls hidden for a public HTTPS environment", async () => {
+it("keeps recovery available after cancelling a detected login", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(new Response("Login", { headers: { "content-type": "text/html" } }));
+  vi.stubGlobal("fetch", fetch);
+  using screen = setup();
+  await act(async () => button(screen.container, "Connect").click());
+  await act(async () => button(screen.container, "Cancel sign-in").click());
+  await act(async () => button(screen.container, "Inspect environment").click());
+  expect(
+    screen.container.querySelector('[aria-label="Environment sign-in options"]'),
+  ).not.toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("leaves network and non-gateway failures to the existing connection workflow", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json(descriptor)),
+    vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError("Offline")),
   );
   using screen = setup();
   await act(async () => button(screen.container, "Connect").click());
   expect(screen.container.querySelector("output")?.textContent).toBe("ready");
-  expect(screen.container.querySelector('[aria-label="Environment sign-in options"]')).toBeNull();
-});
-
-it("remembers a detected login gate without forgetting other hosts", async () => {
-  let saved: Preferences.Preferences = {
-    environmentBrowserSignInOrigins: ["https://other.example.test"],
-  };
-  using _save = vi.spyOn(Preferences, "updatePreferences").mockImplementation(async (transform) => {
-    saved = { ...saved, ...transform(saved) };
-    return saved;
-  });
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(new Response("Login", { headers: { "content-type": "text/html" } })),
-  );
-  using screen = setup();
-  await act(async () => button(screen.container, "Connect").click());
-  await act(async () => button(screen.container, "Cancel sign-in").click());
-  expect(
-    screen.container.querySelector('[aria-label="Environment sign-in options"]'),
-  ).not.toBeNull();
-  expect(saved.environmentBrowserSignInOrigins).toEqual([
-    "https://other.example.test",
-    "https://host.example.test",
-  ]);
-});
-
-it("restores website management for a host that needed sign-in in an earlier app session", async () => {
-  const loaded = Promise.withResolvers<Preferences.Preferences>();
-  using _load = vi.spyOn(Preferences, "loadPreferences").mockReturnValueOnce(loaded.promise);
-  using screen = setup();
-  expect(screen.container.querySelector('[aria-label="Environment sign-in options"]')).toBeNull();
-  await act(async () =>
-    loaded.resolve({ environmentBrowserSignInOrigins: ["https://host.example.test"] }),
-  );
-  expect(
-    screen.container.querySelector('[aria-label="Environment sign-in options"]'),
-  ).not.toBeNull();
+  expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
 });
 
 it.each([
