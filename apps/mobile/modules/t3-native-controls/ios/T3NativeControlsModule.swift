@@ -1,7 +1,9 @@
 import AVFoundation
 import ExpoModulesCore
+import Photos
 import Security
 import UIKit
+import UniformTypeIdentifiers
 
 @ExpoModule("T3NativeControls")
 public final class T3NativeControlsModule: Module {
@@ -11,14 +13,6 @@ public final class T3NativeControlsModule: Module {
 
   public func definition() -> ModuleDefinition {
     Events("videoPlaybackChange")
-    AsyncFunction("installProxySessionCookie") { (origin: URL, name: String, token: String) in
-      try await T3BrowserSession.installSessionCookie(origin: origin, name: name, token: token)
-    }
-
-    AsyncFunction("installProxyAccessCookie") { (origin: URL, token: String, expiresAt: Double) in
-      try await T3BrowserSession.installAccessCookie(origin: origin, token: token, expiresAt: expiresAt)
-    }
-
     AsyncFunction("updateBrowserSession") { (origin: URL, clear: Bool) in
       try await T3BrowserSession.update(origin: origin, clear: clear)
     }
@@ -63,13 +57,22 @@ public final class T3NativeControlsModule: Module {
       ViewName("ScrollEdgeBleed")
     }
 
-    AsyncFunction("presentVideo") { (url: URL, title: String, sourceIdentifier: String, identifier: String, headers: [String: String], promise: Promise) in
+    AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
+
+    AsyncFunction("dpopKeyMatches") { (privateKey: Data, publicKey: Data) in
+      try T3DpopKeys.matches(privateKey: privateKey, publicKey: publicKey)
+    }
+
+    AsyncFunction("signDpop") { (privateKey: Data, signingInput: Data) in
+      try T3DpopKeys.sign(privateKey: privateKey, signingInput: signingInput)
+    }
+
+    AsyncFunction("presentVideo") { (url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) in
       try self.presentVideo(
         url: url,
         title: title,
         sourceIdentifier: sourceIdentifier,
         identifier: identifier,
-        headers: headers,
         promise: promise
       )
     }.runOnQueue(.main)
@@ -79,7 +82,8 @@ public final class T3NativeControlsModule: Module {
                            identifier: identifier, promise: promise)
     }.runOnQueue(.main)
 
-    AsyncFunction("presentFiles") { (urls: [URL], titles: [String], selectedIndex: Int, sourceIdentifiers: [String], identifier: String, promise: Promise) in
+    // A nil URL is still resolving in JS and arrives later through updateFile.
+    AsyncFunction("presentFiles") { (urls: [URL?], titles: [String], selectedIndex: Int, sourceIdentifiers: [String], identifier: String, promise: Promise) in
       guard !urls.isEmpty, urls.count == titles.count, urls.count == sourceIdentifiers.count,
         urls.indices.contains(selectedIndex)
       else {
@@ -92,6 +96,11 @@ public final class T3NativeControlsModule: Module {
         return
       }
       file.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
+    }.runOnQueue(.main)
+
+    // A nil URL marks the item as one that could not be resolved.
+    AsyncFunction("updateFile") { (identifier: String, index: Int, url: URL?) in
+      if self.filePresentation?.identifier == identifier { self.filePresentation?.update(index: index, url: url) }
     }.runOnQueue(.main)
 
     OnDestroy {
@@ -130,6 +139,11 @@ public final class T3NativeControlsModule: Module {
     AsyncFunction("shareFileFromSource") { (url: URL, title: String, identifier: String, promise: Promise) in
       try self.shareFile(url: url, title: title, sourceIdentifier: identifier, promise: promise)
     }.runOnQueue(.main)
+
+    // Photos names the asset itself, so iOS ignores the Android display name.
+    AsyncFunction("saveImageToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
+      Self.saveImageToLibrary(url: url, mimeType: mimeType, name: name, promise: promise)
+    }
   }
 
   // UIKit presenters are main-actor isolated rather than run on the JS thread
@@ -247,7 +261,7 @@ public final class T3NativeControlsModule: Module {
     try? scene.write(toFile: readyPath, atomically: true, encoding: .utf8)
   }
 
-  private func presentVideo(url: URL, title: String, sourceIdentifier: String, identifier: String, headers: [String: String], promise: Promise) throws {
+  private func presentVideo(url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) throws {
     let isPlayableURL = url.isFileURL
       ? FileManager.default.isReadableFile(atPath: url.path)
       : (["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host != nil)
@@ -262,7 +276,7 @@ public final class T3NativeControlsModule: Module {
       )
     }
     let presentation = T3NativeVideoPresentation(
-      identifier: identifier, url: url, title: title, headers: headers,
+      identifier: identifier, url: url, title: title,
       onPlaybackChange: { [weak self] isPlaying in
         self?.sendEvent("videoPlaybackChange", ["identifier": identifier, "isPlaying": isPlaying])
       },
@@ -302,6 +316,35 @@ public final class T3NativeControlsModule: Module {
 
   private func dismissFilePresentation(identifier: String) {
     if filePresentation?.identifier == identifier { filePresentation?.dismiss() }
+  }
+
+  private static func saveImageToLibrary(url: URL, mimeType: String, name: String, promise: Promise) {
+    PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+      guard status == .authorized || status == .limited else {
+        promise.reject(NSError(
+          domain: "T3NativePhotos",
+          code: 1,
+          userInfo: [NSLocalizedDescriptionKey: "Allow T3 Code to add photos in Settings."]
+        ))
+        return
+      }
+      PHPhotoLibrary.shared().performChanges({
+        let options = PHAssetResourceCreationOptions()
+        options.uniformTypeIdentifier = UTType(mimeType: mimeType)?.identifier
+        options.originalFilename = name
+        PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: options)
+      }, completionHandler: { saved, error in
+        if saved {
+          promise.resolve(nil)
+        } else {
+          promise.reject(error ?? NSError(
+            domain: "T3NativePhotos",
+            code: 2,
+            userInfo: [NSLocalizedDescriptionKey: "Photos could not save this image."]
+          ))
+        }
+      })
+    }
   }
 
   private func shareFile(url: URL, title: String, sourceIdentifier: String, promise: Promise) throws {

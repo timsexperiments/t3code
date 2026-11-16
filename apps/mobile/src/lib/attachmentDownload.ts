@@ -4,7 +4,6 @@ import type { SharingOptions } from "expo-sharing";
 
 import { beginForegroundHandoff } from "./foreground-handoff";
 import { uuidv4 } from "./uuid";
-import { downloadRemoteFile } from "./downloadRemoteFile";
 
 const ATTACHMENT_DOWNLOAD_DIRECTORY = "t3-attachment-downloads";
 const DOWNLOAD_RETENTION_MS = 24 * 60 * 60_000;
@@ -181,7 +180,7 @@ export async function openAttachmentInViewer(input: {
     if (/^(file|content):/.test(input.uri)) {
       await new File(input.uri).copy(cached.file);
     } else {
-      await downloadRemoteFile(input.uri, cached.file, { signal: input.signal });
+      await File.downloadFileAsync(input.uri, cached.file, { signal: input.signal });
     }
     if (input.signal.aborted) return;
     const endHandoff = beginForegroundHandoff();
@@ -208,18 +207,14 @@ export async function downloadAttachmentForPreview(input: {
   readonly signal: AbortSignal;
 }): Promise<AttachmentPreviewFile | null> {
   if (input.signal.aborted) return null;
+  const { File } = await import("expo-file-system");
   const cached = await createCachedAttachmentFile(input.attachment);
   try {
     if (input.signal.aborted) {
       cached.preview.dispose();
       return null;
     }
-    await downloadRemoteFile(input.url, cached.file, {
-      signal: input.signal,
-      ...(input.attachment.mimeType.startsWith("image/")
-        ? { expectedMediaType: "image" as const }
-        : {}),
-    });
+    await File.downloadFileAsync(input.url, cached.file, { signal: input.signal });
     if (input.signal.aborted) {
       cached.preview.dispose();
       return null;

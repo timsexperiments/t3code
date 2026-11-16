@@ -1,9 +1,5 @@
 // @effect-diagnostics globalTimers:off globalFetch:off - This browser and WebView transport runs without an Effect runtime.
-import {
-  type DeviceHubAccess,
-  type StreamSocket,
-  withDeviceHubQuery,
-} from "../device/hubAccess.ts";
+import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   type PreviewStreamHostSetup,
@@ -212,7 +208,6 @@ const ACK_MESSAGE = JSON.stringify({ type: "ack" });
 export function createPreviewStreamClient(
   target: PreviewStreamTarget,
   events: PreviewStreamEvents,
-  connectSocket: (url: string) => StreamSocket = (url) => new WebSocket(url),
 ): PreviewStreamClient {
   const query = new URLSearchParams({
     threadId: target.threadId,
@@ -223,15 +218,22 @@ export function createPreviewStreamClient(
   if (target.interactive === false) query.set("interactive", "false");
   const url = withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
   let stopped = false;
-  let socket: StreamSocket | null = null;
+  let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let failures = 0;
   let control: PreviewStreamControl | null = null;
   let fileChooser: string | null = null;
 
+  // The server re-offers a picker still open, under a new id, when this viewer reattaches.
+  const withdrawFileChooser = () => {
+    if (fileChooser === null) return;
+    fileChooser = null;
+    events.onFileChooser?.(null);
+  };
+
   const connect = () => {
     if (stopped) return;
-    const ws = connectSocket(url);
+    const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
@@ -351,6 +353,7 @@ export function createPreviewStreamClient(
       if (socket !== ws) return;
       socket = null;
       control = null;
+      withdrawFileChooser();
       if (opened) events.onConnectedChange(false);
       if (stopped) return;
       if (event.code === 4404) {
@@ -390,6 +393,7 @@ export function createPreviewStreamClient(
       const ws = socket;
       socket = null;
       control = null;
+      withdrawFileChooser();
       ws?.close();
     },
   };

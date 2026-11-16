@@ -3,7 +3,7 @@ import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments"
 import { useAudioPlayerStatus } from "expo-audio";
 import { useContext, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, View } from "react-native";
-import type { FilePreviewSource } from "../../components/FilePreviewModal";
+import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { filePreviewKey } from "../../lib/filePreviewGallery";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -19,7 +19,6 @@ import {
   releaseAudioSession,
 } from "../../lib/audioSession";
 import { usePlaybackAudioPlayer } from "../voice-input/usePlaybackAudioPlayer";
-import { environmentMediaSource } from "../../lib/environmentMediaSource";
 
 type PreviewProps = {
   readonly source: FilePreviewSource;
@@ -153,9 +152,7 @@ function InlineAudio(props: PreviewProps & { readonly resolveUri: () => Promise<
             setError(true);
             return;
           }
-          const source = await environmentMediaSource(uri);
-          if (!isCurrentRequest() || AppState.currentState !== "active") return;
-          player.replace(source);
+          player.replace({ uri });
         } else if (status.didJustFinish || status.currentTime >= status.duration) {
           await player.seekTo(0);
         }

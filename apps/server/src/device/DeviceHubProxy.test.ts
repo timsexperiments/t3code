@@ -4,7 +4,6 @@ import {
   AuthOrchestrationOperateScope,
   AuthSessionId,
   LOCAL_DEVICE_HOST_ID,
-  DEVICE_MJPEG_STREAM_MEDIA_TYPE,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -25,7 +24,6 @@ const fixture = (
   fail = false,
   authError?: EnvironmentAuth.ServerAuthCredentialError | EnvironmentAuth.ServerAuthInternalError,
   upstream?: DeviceHost.DeviceHostReady["upstream"],
-  contentType?: string,
 ) => {
   let finalized = 0;
   const requests: string[] = [];
@@ -40,12 +38,7 @@ const fixture = (
       if (fail) return yield* Effect.die(new Error("upstream failed"));
       return HttpClientResponse.fromWeb(
         request,
-        new Response("frame", {
-          headers: {
-            "set-cookie": "upstream=1",
-            ...(contentType ? { "content-type": contentType } : {}),
-          },
-        }),
+        new Response("frame", { headers: { "set-cookie": "upstream=1" } }),
       );
     }),
   );
@@ -271,36 +264,4 @@ it("rejects unsupported Duo routes", async () => {
   );
   expect(response.status).toBe(404);
   expect(requests).toEqual([]);
-});
-
-it.each([undefined, "*/*", DEVICE_MJPEG_STREAM_MEDIA_TYPE])(
-  "negotiates raw MJPEG only for opted-in fetch viewers (%s)",
-  async (accept) => {
-    const original = 'multipart/x-mixed-replace; boundary="frame"';
-    const f = fixture([AuthOrchestrationReadScope], false, undefined, undefined, original);
-    const response = await f.handler(
-      new Request("http://t3.test/api/device-hub/vendor/serve-sim/helper/phone/stream.mjpeg", {
-        headers: accept ? { accept } : {},
-      }),
-    );
-    expect(response.headers.get("content-type")).toBe(
-      accept === DEVICE_MJPEG_STREAM_MEDIA_TYPE
-        ? original.replace("multipart/x-mixed-replace", DEVICE_MJPEG_STREAM_MEDIA_TYPE)
-        : original,
-    );
-    expect(await response.text()).toBe("frame");
-    if (accept === DEVICE_MJPEG_STREAM_MEDIA_TYPE)
-      expect(f.headers[0]?.accept).toBe("multipart/x-mixed-replace");
-    expect(response.headers.get("cache-control")).toBe("no-store, no-transform");
-  },
-);
-it("retains device read authorization for negotiated video", async () => {
-  const f = fixture([]);
-  const response = await f.handler(
-    new Request("http://t3.test/api/device-hub/vendor/serve-sim/helper/phone/stream.mjpeg", {
-      headers: { accept: DEVICE_MJPEG_STREAM_MEDIA_TYPE },
-    }),
-  );
-  expect(response.status).toBe(403);
-  expect(f.requests).toEqual([]);
 });

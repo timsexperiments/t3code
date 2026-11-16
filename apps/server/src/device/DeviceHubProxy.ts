@@ -1,16 +1,14 @@
+import { requestUrl } from "../requestUrl.ts";
 // Loopback-only hubs expose shell execution or unauthenticated actions.
 // Proxy with environment read scope for streams and operate scope for input and tuning.
-import {
-  AuthOrchestrationReadScope,
-  AuthOrchestrationOperateScope,
-  DEVICE_MJPEG_STREAM_MEDIA_TYPE,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope, AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import {
   HttpClient,
   HttpClientRequest,
+  HttpMethod,
   HttpRouter,
   HttpServerRequest,
   HttpServerResponse,
@@ -138,15 +136,13 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
 ) {
   const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
   const method = request.method;
-  const rawMjpeg =
-    request.headers.accept
-      ?.split(",")
-      .some((value) => value.trim() === DEVICE_MJPEG_STREAM_MEDIA_TYPE) === true;
+  if (!HttpMethod.isHttpMethod(method)) {
+    return HttpServerResponse.text("Method Not Allowed", { status: 405 });
+  }
   const upstreamRequest = HttpClientRequest.make(method)(upstreamUrl).pipe(
     HttpClientRequest.setHeaders({
       ...forwardHeaders(request, new URL(upstreamUrl).origin),
       ...extraHeaders,
-      ...(rawMjpeg ? { accept: "multipart/x-mixed-replace" } : {}),
     }),
     method === "GET" || method === "HEAD"
       ? (self) => self
@@ -172,17 +168,9 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
   }
   // Long-lived MJPEG and AVCC responses must not be buffered by compression.
   headers["cache-control"] = "no-store, no-transform";
-  const contentType = headers["content-type"];
-  const mjpeg = contentType?.startsWith("multipart/x-mixed-replace");
-  if (contentType && mjpeg && rawMjpeg) {
-    // WebKit's fetch rejects native multipart image responses. Opted-in viewers parse
-    // the same byte stream themselves; ordinary <img> clients keep their original MIME.
-    headers["content-type"] = contentType.replace(
-      "multipart/x-mixed-replace",
-      DEVICE_MJPEG_STREAM_MEDIA_TYPE,
-    );
-  }
-  const body = mjpeg ? repeatStillFrame(response.stream) : response.stream;
+  const body = headers["content-type"]?.startsWith("multipart/x-mixed-replace")
+    ? repeatStillFrame(response.stream)
+    : response.stream;
   return HttpServerResponse.stream(body, {
     status: response.status,
     headers,
@@ -192,7 +180,7 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
 
 const handler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const url = HttpServerRequest.toURL(request);
+  const url = requestUrl(request);
   if (Option.isNone(url)) {
     return HttpServerResponse.text("Bad Request", { status: 400 });
   }
@@ -225,6 +213,14 @@ const handler = Effect.gen(function* () {
   upstreamSearch.delete("wsTicket");
   upstreamSearch.delete("hostId");
   const search = upstreamSearch.size > 0 ? `?${upstreamSearch.toString()}` : "";
+  const screenshotDevice = upstreamSearch.get("device");
+  if (!ready.upstream && hubPath === "/vendor/serve-sim/api/screenshot" && screenshotDevice) {
+    const { png } = yield* devices.screenshot({ hostId: ready.hostId, deviceId: screenshotDevice });
+    return HttpServerResponse.uint8Array(png, {
+      contentType: "image/png",
+      headers: { "cache-control": "no-store, no-transform" },
+    });
+  }
   // Hosts with several upstreams (one per cloud session) route and authenticate requests themselves.
   const routed = ready.upstream ? yield* ready.upstream(hubPath, upstreamSearch) : undefined;
   if (routed === null) {

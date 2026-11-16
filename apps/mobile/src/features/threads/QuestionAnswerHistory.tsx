@@ -3,7 +3,7 @@ import type {
   UserInputAttachmentAnswerPayload,
   UserInputAttachments,
 } from "@t3tools/contracts";
-import { EnvironmentImage as Image } from "../../components/EnvironmentImage";
+import { Image } from "expo-image";
 import { Linking, Pressable, View } from "react-native";
 import { getQuestionAnswerText } from "@t3tools/client-runtime/work-log/user-input";
 import { AppText as Text } from "../../components/ui/AppText";

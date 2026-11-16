@@ -8,7 +8,6 @@ import {
 import * as Effect from "effect/Effect";
 
 import * as MobileDatabase from "../persistence/mobile-database";
-import { cacheEnvironmentImage } from "./environmentImage";
 
 const CACHE_KIND = "project-favicon";
 const CACHE_SCHEMA_VERSION = 1;
@@ -35,10 +34,9 @@ export async function downscaleProjectFavicon(
     import("expo-image"),
     import("expo-file-system"),
   ]);
-  const uri = await cacheEnvironmentImage({ uri: image.url }, signal);
   for (const size of [PROJECT_FAVICON_THUMBNAIL_SIZE, PROJECT_FAVICON_THUMBNAIL_SIZE / 2]) {
     signal.throwIfAborted();
-    const decoded = await Image.loadAsync(uri, { maxWidth: size, maxHeight: size });
+    const decoded = await Image.loadAsync(image.url, { maxWidth: size, maxHeight: size });
     const cacheKey = `t3-favicon-thumbnail:${size}:${image.url}`;
     try {
       signal.throwIfAborted();

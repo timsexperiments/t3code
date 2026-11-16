@@ -19,11 +19,6 @@ import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "
 import { ThreadFeed } from "../features/threads/ThreadFeed";
 import type { ThreadFeedEntry } from "./threadActivity";
 import type { MarkdownImageRenderer } from "../native/SelectableMarkdownText";
-import { readProxySession } from "../features/connection/proxyAuthStore";
-
-vi.mock("../features/connection/proxyAuthStore", () => ({
-  readProxySession: vi.fn(async () => null),
-}));
 
 const audio = vi.hoisted(() => ({
   status: {
@@ -85,6 +80,10 @@ vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => true,
+    addEventListener: () => ({ remove() {} }),
+  },
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Pressable: (props: {
     children?: ReactNode;
@@ -219,6 +218,7 @@ vi.mock("react-native-reanimated", () => {
   return {
     default: { View: ({ children }: { children?: ReactNode }) => children },
     FadeIn: transition,
+    FadeInDown: transition,
     FadeInUp: transition,
   };
 });
@@ -235,14 +235,14 @@ vi.mock("../components/ui/NativePresentation", () => ({
 vi.mock("../components/ui/Menu", () => ({
   Menu: ({ children }: { children?: ReactNode }) => children,
 }));
-vi.mock("../components/FilePreviewGallery", () => ({
+vi.mock("../components/ui/FilePreviewGallery", () => ({
   FilePreviewGallery: ({ children }: { children?: ReactNode }) => children,
 }));
-vi.mock("../components/FilePreviewModal", () => ({
+vi.mock("../components/ui/FilePreviewModal", () => ({
   FilePreviewModal: (props: { source: { name: string } | null }) =>
     props.source ? createElement("div", { "data-file-preview": props.source.name }) : null,
 }));
-vi.mock("../components/VideoPreviewModal", () => ({ VideoPreviewModal: () => null }));
+vi.mock("../components/ui/VideoPreviewModal", () => ({ VideoPreviewModal: () => null }));
 vi.mock("../components/ComposerContextSheet", () => ({}));
 vi.mock("../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => vi.fn() }));
 vi.mock("../native/useMarkdownImageSource", () => ({ useMarkdownImageSource: () => vi.fn() }));
@@ -257,7 +257,10 @@ vi.mock("../native/NativeScrollViewMarker", () => ({
 vi.mock("../native/NativeWorkspaceColumns", () => ({
   useNativeWorkspaceColumnsSupported: () => false,
 }));
-vi.mock("../native/native-layout-metrics", () => ({ useDeviceType: () => "phone" }));
+vi.mock("../native/native-layout-metrics", () => ({
+  useDeviceType: () => "phone",
+  useNativeColumnLayoutMetrics: () => null,
+}));
 vi.mock("../features/layout/workspace-content-width", () => ({
   useWorkspaceSettledContentWidth: () => null,
 }));
@@ -273,7 +276,7 @@ vi.mock("./openExternalUrl", () => ({}));
 vi.mock("./attachmentDownload", () => ({}));
 vi.mock("./uuid", () => ({}));
 vi.mock("../features/threads/thread-context-divider", () => ({}));
-vi.mock("../features/threads/thread-handoff-row", () => ({}));
+vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchDivider: () => null }));
 vi.mock("../features/threads/ThreadGuestShareBar", () => ({ useThreadGuestShare: () => null }));
 vi.mock("../features/threads/SecretRequestCard", () => ({}));
 vi.mock("../features/threads/LinkRequestCard", () => ({ LinkRequestCard: () => null }));
@@ -283,7 +286,7 @@ vi.mock("../features/threads/thread-work-log", () => ({ THREAD_DISCLOSURE_TRANSI
 vi.mock("../features/threads/HtmlRenderWebView", () => ({}));
 vi.mock("../features/threads/McpAppWebView", () => ({}));
 vi.mock("../features/layout/AdaptiveWorkspaceLayout", () => ({
-  useAdaptiveWorkspaceLayout: () => ({ fileInspector: { supported: false } }),
+  useWorkspacePaneState: () => ({ fileInspector: { supported: false } }),
 }));
 vi.mock("../features/threads/thread-workflow-opening", () => ({ useWorkflowOpening: () => null }));
 vi.mock("../features/threads/useFileChipShare", () => ({ useFileChipShare: () => vi.fn() }));
@@ -301,7 +304,6 @@ vi.mock("@react-navigation/elements", async () => {
 describe("ThreadInlineFilePreview playback", () => {
   let root: ReturnType<typeof createRoot> | undefined;
   beforeEach(() => {
-    vi.mocked(readProxySession).mockReset().mockResolvedValue(null);
     audio.sessionOwned = false;
     audio.setSessionOwner.mockImplementation((owned) => {
       audio.sessionOwned = owned;
@@ -375,47 +377,6 @@ describe("ThreadInlineFilePreview playback", () => {
       duration: 10,
       isBuffering: false,
     };
-  });
-
-  it("does not touch a released audio player after proxy renewal finishes", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const renewal = Promise.withResolvers<null>();
-    vi.mocked(readProxySession).mockReturnValueOnce(renewal.promise);
-    const container = document.createElement("div");
-    root = createRoot(container);
-    await act(async () =>
-      root!.render(
-        createElement(AudioFilePreview, { uri: "https://example.com/sound.mp3", onRetry() {} }),
-      ),
-    );
-    await act(async () => root!.unmount());
-    root = undefined;
-    await act(async () => renewal.resolve(null));
-    expect(audio.player.replace).not.toHaveBeenCalled();
-    expect(audio.player.play).not.toHaveBeenCalled();
-  });
-
-  it("offers retry when proxy renewal fails before audio can load", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    vi.mocked(readProxySession).mockRejectedValueOnce(new Error("Sign in required"));
-    const retry = vi.fn();
-    const container = document.createElement("div");
-    root = createRoot(container);
-    await act(async () =>
-      root!.render(
-        createElement(AudioFilePreview, {
-          uri: "https://example.com/sound.mp3",
-          onRetry: retry,
-        }),
-      ),
-    );
-    const button = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Try again",
-    );
-    expect(button).toBeDefined();
-    await act(async () => button!.click());
-    expect(retry).toHaveBeenCalledOnce();
-    expect(audio.player.replace).not.toHaveBeenCalled();
   });
 
   it.each(

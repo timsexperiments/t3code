@@ -1,5 +1,3 @@
-import { hasProxySession } from "../connection/proxyAuthStore";
-import { useStreamSocketBridge } from "../connection/useStreamSocketBridge";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
@@ -31,7 +29,6 @@ import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 import { usePreviewStreamAccess } from "../../state/preview";
 import { previewPromptText } from "./previewPromptText";
-import { proxyAuthenticatedFetch as fetch } from "../connection/proxyAuthNetwork";
 
 import {
   previewStreamDocument,
@@ -87,10 +84,7 @@ async function sendFilesToPage(chooser: PreviewStreamFileChooser, pick: boolean)
   const response = await fetch(chooser.uploadUrl, {
     method: "POST",
     body,
-    credentials:
-      chooser.credentials || hasProxySession(new URL(chooser.uploadUrl).origin)
-        ? "include"
-        : "omit",
+    credentials: chooser.credentials ? "include" : "omit",
   });
   if (!response.ok) throw new Error((await response.text()) || "The upload was refused.");
 }
@@ -178,10 +172,8 @@ function AuthorizedPreviewStream({
   }
   const processRetried = useRef(false);
   const unauthorized = useRef(0);
-  const nativeSocket = hasProxySession(new URL(props.access.httpBase).origin);
   const configuration = JSON.stringify({
     access: props.access,
-    nativeSocket,
     threadId: props.threadId,
     tabId: props.tabId,
     interactive: props.interactive,
@@ -193,7 +185,6 @@ function AuthorizedPreviewStream({
       {...props}
       ref={ref}
       configuration={configuration}
-      socketBase={nativeSocket ? props.access.wsBase : null}
       onUnauthorized={() => {
         const refusals = ++unauthorized.current;
         if (refusals >= MAX_REFUSALS) return false;
@@ -222,7 +213,6 @@ function AuthorizedPreviewStream({
 function PreviewStreamDocumentView({
   ref,
   configuration,
-  socketBase,
   background,
   compact,
   pdfUri,
@@ -237,7 +227,6 @@ function PreviewStreamDocumentView({
   onRecoverProcess,
 }: Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
   readonly configuration: string;
-  readonly socketBase: string | null;
   readonly background: string;
   readonly onUnauthorized: () => boolean;
   readonly onRetry: () => void;
@@ -245,7 +234,6 @@ function PreviewStreamDocumentView({
   readonly onRecoverProcess: () => boolean;
 }) {
   const webView = useRef<WebView<object>>(null);
-  const socketBridge = useStreamSocketBridge(webView, socketBase);
   const active = useRef(false);
   const failed = useRef(false);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -289,7 +277,6 @@ function PreviewStreamDocumentView({
   const fail = (message: string) => {
     if (!active.current || failed.current) return;
     failed.current = true;
-    socketBridge.current?.dispose();
     clearBootstrapTimer();
     webView.current?.injectJavaScript("window.T3PreviewStream?.stop(); true;");
     onStreamingChange?.(false);
@@ -356,7 +343,6 @@ function PreviewStreamDocumentView({
       <View className="relative flex-1">
         <WebView<object>
           ref={webView}
-          sharedCookiesEnabled
           source={source}
           originWhitelist={["*"]}
           scrollEnabled={false}
@@ -378,7 +364,6 @@ function PreviewStreamDocumentView({
           }
           onMessage={(event) => {
             if (!active.current || failed.current) return;
-            if (socketBridge.current?.receive(event.nativeEvent.data)) return;
             const message = previewStreamMessage(event.nativeEvent.data);
             if (message === null) return;
             switch (message.type) {

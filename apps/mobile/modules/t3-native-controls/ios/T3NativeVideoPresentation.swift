@@ -28,16 +28,13 @@ final class T3NativeVideoPresentation: NSObject, AVPlayerViewControllerDelegate,
   private weak var fullScreenController: UIViewController?
   private var embedded = false
 
-  init(identifier: String, url: URL, title: String, headers: [String: String],
+  init(identifier: String, url: URL, title: String,
        onPlaybackChange: @escaping (Bool) -> Void, completion: @escaping (Error?) -> Void) {
     self.identifier = identifier
     self.completion = completion
     super.init()
 
-    let asset = AVURLAsset(url: url, options: [
-      "AVURLAssetHTTPHeaderFieldsKey": headers,
-      AVURLAssetHTTPCookiesKey: HTTPCookieStorage.shared.cookies(for: url) ?? []
-    ])
+    let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: HTTPCookieStorage.shared.cookies(for: url) ?? []])
     let item = AVPlayerItem(asset: asset)
     let metadata = AVMutableMetadataItem()
     metadata.identifier = .commonIdentifierTitle

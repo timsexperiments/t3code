@@ -1,3 +1,4 @@
+import { registerProxyAuthRecovery } from "./proxyAuthRecovery";
 import {
   createContext,
   useContext,
@@ -18,23 +19,18 @@ import * as Dialog from "../../components/ui/Dialog";
 import { Menu } from "../../components/ui/Menu";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { ProxyBrowserSignInSheet } from "./ProxyBrowserSignInSheet";
-import { proxyAuthenticatedFetch, clearProxyTransport } from "./proxyAuthNetwork";
-import { clearProxySession } from "./proxyAuthStore";
 import { browserSessionOrigin, checkBrowserSession } from "./browserSession";
-
-import { registerProxyAuthRecovery } from "./proxyAuthRecovery";
 
 const session = requireNativeModule<{
   updateBrowserSession(origin: string, clear: boolean): Promise<void>;
 }>("T3NativeControls");
 
-const supported = Platform.OS === "ios" || Platform.OS === "android";
+const supported = Platform.OS === "ios";
 
 type SignInResult = "ready" | "cancelled";
 const BrowserSessionContext = createContext<{
-  ensureSession: (address: string, embedded?: boolean) => Promise<SignInResult>;
-  signIn: (origin: string, embedded?: boolean) => Promise<SignInResult>;
+  ensureSession: (address: string) => Promise<SignInResult>;
+  signIn: (origin: string) => Promise<SignInResult>;
   knownOrigins: ReadonlySet<string>;
   remember: (origin: string) => void;
 } | null>(null);
@@ -54,7 +50,7 @@ async function check(
       origin,
       credentials,
       synchronizeCookies: (url) => session.updateBrowserSession(url, false),
-      fetch: proxyAuthenticatedFetch,
+      fetch,
       signal: controller.signal,
     });
   } finally {
@@ -65,7 +61,6 @@ async function check(
 
 interface PendingSignIn {
   readonly id: number;
-  readonly embedded: boolean;
   readonly origin: string;
   readonly resolve: Array<(result: SignInResult) => void>;
 }
@@ -99,7 +94,7 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
     };
   }, []);
 
-  const signIn = (address: string, embedded = false): Promise<SignInResult> => {
+  const signIn = (address: string): Promise<SignInResult> => {
     const target = browserSessionOrigin(address);
     if (!mounted.current || !supported || target === null) return Promise.resolve("cancelled");
     const active = pending.current;
@@ -109,7 +104,7 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
         : Promise.resolve("cancelled");
     }
     return new Promise((resolve) => {
-      const next = { id: nextId.current++, embedded, origin: target, resolve: [resolve] };
+      const next = { id: nextId.current++, origin: target, resolve: [resolve] };
       pending.current = next;
       setRequest(next);
     });
@@ -124,10 +119,10 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
     return signIn(origin);
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- connection discovery requests foreground sign-in after gateway expiry
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- connection discovery requests foreground sign-in after cookie expiry
   useEffect(() => registerProxyAuthRecovery((origin) => recoverSession(origin)), []);
 
-  const ensureSession = async (address: string, embedded = false): Promise<SignInResult> => {
+  const ensureSession = async (address: string): Promise<SignInResult> => {
     const target = browserSessionOrigin(address);
     if (!supported || target === null) return "ready";
     const result = await check(target);
@@ -135,32 +130,18 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
     // Pairing and reconnect own network errors and protocol compatibility checks.
     if (result.kind !== "sign-in-required") return "ready";
     remember(target);
-    return signIn(target, embedded);
+    return signIn(target);
   };
 
   return (
     <BrowserSessionContext value={{ ensureSession, signIn, knownOrigins, remember }}>
       {props.children}
       {request ? (
-        request.embedded ? (
-          <BrowserSignInSheet
-            key={request.id}
-            origin={request.origin}
-            onFinish={(result) => finish(request, result)}
-          />
-        ) : (
-          <ProxyBrowserSignInSheet
-            key={request.id}
-            origin={request.origin}
-            verify={async () => (await check(request.origin)).kind === "ready"}
-            onFinish={(result) => finish(request, result)}
-            onEmbedded={() => {
-              const next = { ...request, id: nextId.current++, embedded: true };
-              pending.current = next;
-              setRequest(next);
-            }}
-          />
-        )
+        <BrowserSignInSheet
+          key={request.id}
+          origin={request.origin}
+          onFinish={(result) => finish(request, result)}
+        />
       ) : null}
     </BrowserSessionContext>
   );
@@ -276,8 +257,6 @@ export function EnvironmentBrowserSignIn(props: {
   const clearSession = async () => {
     setBusy(true);
     try {
-      await clearProxySession(origin);
-      await clearProxyTransport(origin);
       await session.updateBrowserSession(origin, true);
       props.onSignedOut?.();
     } catch {
@@ -287,10 +266,10 @@ export function EnvironmentBrowserSignIn(props: {
     }
   };
 
-  const openSignIn = async (embedded = false) => {
+  const openSignIn = async () => {
     setBusy(true);
     try {
-      const result = await signIn(origin, embedded);
+      const result = await signIn(origin);
       if (result === "ready") props.onSignedIn?.();
     } finally {
       setBusy(false);
@@ -311,12 +290,6 @@ export function EnvironmentBrowserSignIn(props: {
           attributes: { disabled: busy },
         },
         {
-          id: "embedded",
-          title: "Use in-app sign-in",
-          image: "globe",
-          attributes: { disabled: busy },
-        },
-        {
           id: "signout",
           title: "Sign out",
           image: "rectangle.portrait.and.arrow.right",
@@ -326,7 +299,6 @@ export function EnvironmentBrowserSignIn(props: {
       onPressAction={({ nativeEvent }) => {
         if (busy) return;
         if (nativeEvent.event === "signin") void openSignIn();
-        if (nativeEvent.event === "embedded") void openSignIn(true);
         if (nativeEvent.event === "signout")
           Dialog.confirm({
             title: "Sign out of environment?",

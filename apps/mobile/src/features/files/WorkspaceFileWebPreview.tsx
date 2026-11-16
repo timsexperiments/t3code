@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { WebView } from "react-native-webview";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -11,9 +11,7 @@ import { PdfPreview } from "../../components/PdfPreview";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { useHardwareBack } from "../../lib/backHandler";
 import { isPdfPreviewUri } from "../../lib/pdfPreview";
-import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
-import { useEnvironmentDocumentSource } from "../../native/useEnvironmentMediaSource";
-import { Button } from "../../components/ui/Button";
+import { useContentTopInset } from "../../components/ui/useBarInset";
 
 export function WorkspaceFileWebPreview(props: { readonly uri: string | null }) {
   if (props.uri === null) {
@@ -23,14 +21,10 @@ export function WorkspaceFileWebPreview(props: { readonly uri: string | null }) 
 }
 
 function DocumentWebPreview(props: { readonly uri: string }) {
-  const insets = useSafeAreaInsets();
-  const columnMetrics = useNativeColumnLayoutMetrics();
-  // iOS headers float over this column, so content starts below them.
-  const headerInset = Platform.OS === "ios" ? (columnMetrics?.safeArea.top ?? insets.top) : 0;
+  const headerInset = useContentTopInset();
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [linkedPdf, setLinkedPdf] = useState<string | null>(null);
-  const document = useEnvironmentDocumentSource(isPdfPreviewUri(props.uri) ? null : props.uri);
 
   useHardwareBack(linkedPdf !== null, () => {
     setLinkedPdf(null);
@@ -45,17 +39,6 @@ function DocumentWebPreview(props: { readonly uri: string }) {
     );
   }
 
-  if (document.failed)
-    return (
-      <View className="flex-1 items-center justify-center gap-4 bg-card">
-        <Text>The document could not be loaded. Reconnect or download it to view.</Text>
-        <Button label="Try again" onPress={document.retry} />
-      </View>
-    );
-  if (document.source === null)
-    return <FilePreviewLoading message="Preparing preview..." background="card" />;
-
-  const source = document.source;
   return (
     <View className="relative flex-1 bg-card">
       {linkedPdf ? (
@@ -72,8 +55,7 @@ function DocumentWebPreview(props: { readonly uri: string }) {
       ) : null}
       <View className="flex-1" style={linkedPdf ? { display: "none" } : undefined}>
         <WebView
-          source={source}
-          sharedCookiesEnabled
+          source={{ uri: props.uri }}
           // react-native-webview defaults to "never", which starts the page under the header.
           contentInsetAdjustmentBehavior="automatic"
           originWhitelist={["*"]}
@@ -81,10 +63,7 @@ function DocumentWebPreview(props: { readonly uri: string }) {
           allowsFullscreenVideo
           setSupportMultipleWindows={false}
           onShouldStartLoadWithRequest={(request) => {
-            if (
-              (request.isTopFrame !== false || "html" in source) &&
-              isPdfPreviewUri(request.url)
-            ) {
+            if (request.isTopFrame !== false && isPdfPreviewUri(request.url)) {
               setLinkedPdf(request.url);
               return false;
             }

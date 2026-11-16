@@ -82,7 +82,7 @@ async function prepareStreamScripts() {
     for (const [directory, files, generate] of [
       [
         "apps/mobile/src/features/devices",
-        ["device-stream.browser.ts", "device-stream-fetch.ts"],
+        ["device-stream.browser.ts"],
         generateDeviceStreamScript,
       ],
       [
@@ -90,13 +90,7 @@ async function prepareStreamScripts() {
         ["preview-stream.browser.ts"],
         generatePreviewStreamScript,
       ],
-      ["apps/mobile/src/features/connection", ["streamSocketBridge.browser.ts"], generateAll],
-      [
-        "packages/client-runtime/src/device",
-        ["stream.ts", "hubAccess.ts", "mjpeg.ts"],
-        generateAll,
-      ],
-      ["packages/contracts/src", ["deviceStream.ts"], generateDeviceStreamScript],
+      ["packages/client-runtime/src/device", ["stream.ts", "hubAccess.ts"], generateAll],
       [
         "packages/client-runtime/src/preview",
         ["serverBrowserStream.ts"],

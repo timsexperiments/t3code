@@ -9,7 +9,6 @@ import {
   StackActions,
   useIsFocused,
   useNavigation,
-  useRoute,
   type StaticScreenProps,
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -32,7 +31,7 @@ import { CloudEnvironmentRows } from "./CloudEnvironmentRows";
 import { autoConnectReport, devAutoConnectAttemptAtom } from "./devAutoConnect";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
-import { workspaceHasColumns } from "../workspace/workspace-selection-store";
+import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
@@ -68,13 +67,11 @@ function PairingForm({
     useRemoteConnections();
   const browserSession = useEnvironmentBrowserSession();
   const navigation = useNavigation();
-  const routeName = useRoute().name;
   const insets = useSafeAreaInsets();
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
   const [hostInput, setHostInput] = useState(initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [offerEmbeddedSignIn, setOfferEmbeddedSignIn] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
   const [ownAttempt, setOwnAttempt] = useState(false);
@@ -154,7 +151,7 @@ function PairingForm({
     }
   };
 
-  const handleSubmit = async (embedded = false) => {
+  const handleSubmit = async () => {
     const pairingUrl = buildPairingUrl(hostInput, codeInput);
     setOwnAttempt(true);
     setSubmitError(null);
@@ -164,10 +161,8 @@ function PairingForm({
     try {
       const result = await browserSession.ensureSession(
         buildPairingUrl(hostInput, codeInput || "probe"),
-        embedded,
       );
       if (result === "cancelled") {
-        setOfferEmbeddedSignIn(true);
         setIsSubmitting(false);
         return;
       }
@@ -199,7 +194,6 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      formSheet={routeName === "ConnectionsNew"}
       title="Add environment"
       actions={[
         {
@@ -275,14 +269,6 @@ function PairingForm({
             </Text>
           </View>
 
-          {offerEmbeddedSignIn ? (
-            <ListRow
-              label="Use in-app sign-in"
-              icon="globe"
-              disabled={isSubmitting}
-              onPress={() => void handleSubmit(true)}
-            />
-          ) : null}
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>
       </ScrollView>

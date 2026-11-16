@@ -12,7 +12,6 @@ export interface PreviewStreamConfiguration {
   readonly tabId: string;
   readonly interactive: boolean;
   readonly background: string;
-  readonly nativeSocket?: boolean;
 }
 
 export type PreviewStreamMessage =
