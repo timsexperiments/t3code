@@ -138,6 +138,9 @@ import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
+import * as ProxyAuth from "./auth/ProxyAuth.ts";
+import * as ProxyAuthHttp from "./auth/proxyAuthHttp.ts";
+import * as ProxyAuthGateway from "./auth/ProxyAuthGateway.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
 import {
   relayHookBaseUrl,
@@ -722,6 +725,12 @@ const layerMakeRoutes = Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
       Layer.provide(AuthHttp.layer),
       Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
+      Layer.provide(
+        ProxyAuthHttp.layer.pipe(
+          Layer.provide(ProxyAuth.layer),
+          Layer.provide(ProxyAuthGateway.layer),
+        ),
+      ),
       Layer.provide(CloudHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
       Layer.provide(PullRequestHttp.layer),

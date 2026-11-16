@@ -21,10 +21,12 @@ import {
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
 import * as Predicate from "effect/Predicate";
-import { AsyncResult } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import { Atom, AsyncResult } from "effect/reactivity";
+import { useAtomValue } from "@effect/atom-react";
 import Constants from "expo-constants";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
@@ -34,6 +36,7 @@ import { shareGeneratedAttachment } from "../../lib/attachmentDownload";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { uuidv4 } from "../../lib/uuid";
+import { loadMcpAppDocument, mcpAppOuterDocument } from "../../lib/mcpAppDocument";
 import { useAssetUrlState } from "../../state/assets";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useThreadShell } from "../../state/entities";
@@ -47,23 +50,17 @@ import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
 
 const ROW_BOTTOM_MARGIN = 8;
 
-// Android exposes `ReactNativeWebView` to every frame, so a frame nested in the
-// app could post to React Native directly. The outer page therefore wraps what
-// it relays with a secret only it holds, and React Native drops anything else.
-// The relay also attests activation; the sandboxed app cannot set that flag.
-function outerDocument(src: string, allow: string, secret: string) {
-  const attribute = (value: string) =>
-    value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body{margin:0;height:100%;background:transparent}iframe{border:0;display:block;width:100%;height:100%}</style></head>
-<body><iframe id="app" sandbox="allow-scripts allow-forms" allow="${attribute(allow)}"></iframe>
-<script>(function(){var frame=document.getElementById("app"),secret=${JSON.stringify(secret)},loads=0,live=true;
-var send=function(m){var u=navigator.userActivation;window.ReactNativeWebView.postMessage(JSON.stringify({secret:secret,active:!!(u&&u.isActive)&&document.activeElement===frame,message:m}));};
-frame.addEventListener("load",function(){loads+=1;if(loads>1&&live){live=false;send({t3:"navigated"});}});
-window.addEventListener("message",function(e){if(live&&e.source===frame.contentWindow)send(e.data);});
-window.__t3McpAppReceive=function(m){live&&frame.contentWindow&&frame.contentWindow.postMessage(m,"*");};
-frame.src=${JSON.stringify(src).replace(/</g, "\\u003c")};})();</script></body></html>`;
-}
+const documentFamily = Atom.family((key: { readonly uri: string; readonly revision: string }) =>
+  Atom.make(
+    Effect.tryPromise({
+      try: (signal) => loadMcpAppDocument(key.uri, signal),
+      catch: () => new Error("The app document could not be loaded."),
+    }),
+  ),
+);
+const noDocument = Atom.make(
+  AsyncResult.initial<Awaited<ReturnType<typeof loadMcpAppDocument>>, Error>(),
+);
 
 const commandFailure = (result: {
   readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
@@ -475,13 +472,28 @@ export function ThreadMcpApp(props: {
     };
   };
 
-  const source =
-    uri === null
-      ? null
-      : {
-          html: outerDocument(uri, mcpAppAllowAttribute(app.permissions), secret),
-          baseUrl: new URL(uri).origin,
-        };
+  const document = useAtomValue(
+    uri === null || closed || presentedFullscreen || navigatedAway
+      ? noDocument
+      : documentFamily({ uri, revision: `${documentKey}:${generation}` }),
+  );
+  const failed = crashed || AsyncResult.isFailure(document);
+  // A captured document can be megabytes; bridge events must not reserialize its source.
+  const source = useMemo(
+    () =>
+      uri !== null && AsyncResult.isSuccess(document)
+        ? {
+            html: mcpAppOuterDocument(
+              document.value,
+              mcpAppAllowAttribute(app.permissions),
+              secret,
+            ),
+            // srcdoc inherits its parent's base URI; keep relative URLs identical to the served document.
+            baseUrl: uri,
+          }
+        : null,
+    [uri, document, app.permissions, secret],
+  );
 
   if (presentedFullscreen) {
     return (
@@ -525,14 +537,14 @@ export function ThreadMcpApp(props: {
             The {app.server} app left its page and was stopped
           </Text>
         </View>
-      ) : uri !== null && !crashed ? (
+      ) : source !== null && !failed ? (
         <WebView<object>
           key={`${documentKey}:${generation}:${uri}`}
           ref={attachWebView}
           onContentProcessDidTerminate={restart}
           onRenderProcessGone={restart}
           sharedCookiesEnabled
-          source={source!}
+          source={source}
           accessibilityLabel={`${app.server} app`}
           style={{ flex: 1, backgroundColor: "transparent" }}
           nestedScrollEnabled
@@ -541,6 +553,7 @@ export function ThreadMcpApp(props: {
           onShouldStartLoadWithRequest={(request) =>
             Platform.OS === "android" ||
             request.isTopFrame === false ||
+            request.url === source.baseUrl ||
             request.url === "about:blank"
           }
           setSupportMultipleWindows={false}
@@ -566,12 +579,12 @@ export function ThreadMcpApp(props: {
             userActive.current = false;
           }}
         />
-      ) : asset._tag === "Failure" || crashed ? (
+      ) : asset._tag === "Failure" || failed ? (
         <View className="flex-1 items-center justify-center">
           <Text className="text-sm text-foreground-muted">Unable to load the {app.server} app</Text>
         </View>
       ) : null}
-      {uri !== null && !loaded && !crashed && !navigatedAway ? (
+      {uri !== null && !loaded && !failed && !navigatedAway ? (
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
           <AppActivityIndicator />
         </View>

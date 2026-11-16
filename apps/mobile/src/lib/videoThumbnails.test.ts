@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const mocks = vi.hoisted(() => ({ createPlayer: vi.fn() }));
 vi.mock("expo-video", () => ({ createVideoPlayer: mocks.createPlayer }));
+vi.mock("../features/connection/proxyAuthStore", () => ({
+  readProxySession: vi.fn(async () => null),
+}));
 
 let thumbnails: typeof import("./videoThumbnails");
 const frame = { width: 480, height: 270 };

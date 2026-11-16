@@ -94,7 +94,7 @@ vi.mock("expo-file-system", () => ({
     }
   },
 }));
-vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
+vi.mock("../connection/proxyAuthNetwork", () => ({ proxyAuthenticatedStreamFetch: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ canGoBack: () => false }),
@@ -213,7 +213,7 @@ it("opens a ZIP chat attachment as a browsable archive on the attachment file sc
     attachmentUploads: true,
     fileAttachments: { maxUploadBytes: 1024 },
   };
-  const { fetch } = await import("expo/fetch");
+  const { proxyAuthenticatedStreamFetch: fetch } = await import("../connection/proxyAuthNetwork");
   vi.mocked(fetch, { partial: true }).mockImplementation(async () => ({
     ok: true,
     body: new Response(Uint8Array.from(files.get("file:///first.zip")!)).body,

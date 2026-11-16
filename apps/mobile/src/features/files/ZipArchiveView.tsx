@@ -12,7 +12,7 @@ import {
   hostPreviewMimeTypeFromExtension,
 } from "@t3tools/shared/filePreview";
 import { LegendList } from "@legendapp/list/react-native";
-import { fetch } from "expo/fetch";
+import { proxyAuthenticatedStreamFetch as fetch } from "../connection/proxyAuthNetwork";
 import { File } from "expo-file-system";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -194,7 +194,7 @@ function useZipArchive(input: {
         return openArchive(await file.arrayBuffer());
       }
       const url = (await refresh()) ?? uri;
-      const response = await fetch(url, { signal: abort.signal });
+      const response = await fetch(url, { signal: abort.signal, credentials: "include" });
       if (!response.ok || !response.body) throw new ZipFailureError(NETWORK);
       const bytes = await readArchiveBody(response.body, (receivedBytes) =>
         setState({

@@ -93,14 +93,14 @@ in the receiving app. Connection settings are under **Settings → Environments*
 on web and desktop and **Settings → Environments** on mobile. A loopback address
 such as `127.0.0.1` reaches only the device opening the link.
 
-On iOS, adding or reconnecting to an HTTPS environment opens browser sign-in
-when the host requires a cookie session. Complete the website's sign-in; T3 Code
-checks access and continues automatically. Gateway sign-in does not replace T3
-pairing, and renewing a gateway session keeps an existing pairing. You can also
-start sign-in from the environment's settings. Signing out clears matching
-cookies, including domain cookies shared with other environments, and turns off
-that environment's connection. Some identity providers do not allow embedded
-browser sign-in. This browser-session flow is not yet supported on Android.
+On iOS and Android, adding or reconnecting to a protected HTTPS environment opens
+sign-in when needed. Complete the gateway's sign-in and approve the connection;
+T3 Code checks access and continues automatically. This requires an updated T3
+Code server. Gateway sign-in does not replace pairing, and renewing gateway
+access keeps an existing pairing. You can also start sign-in from the
+environment's settings. Signing out clears matching gateway credentials,
+including domain cookies shared with other environments, and turns off that
+environment's connection.
 
 On a computer with the desktop app, you can open the printed `t3code://pair`
 app link instead. The desktop app asks you to confirm the server address, then
@@ -115,6 +115,23 @@ for each new device; you do not need the original token to reconnect. Links
 created in Settings can only be copied from the client that created them while
 its Sharing & access page stays open. If you leave or reload that page, create
 another link to share.
+
+### Gateway authentication
+
+Cloudflare Access is detected automatically. Keep the gateway's existing user
+access policy and WebSocket support enabled. If the gateway cannot complete
+sign-in in the system browser, the mobile app also offers in-app sign-in;
+support for that option depends on the identity provider.
+
+For Microsoft Entra Application Proxy, use the web or desktop app connected to
+the environment and open **Settings → Sharing & access → Gateway authentication**.
+Enter the directory (tenant) ID, the native application's client ID, and its
+delegated API scope for the published application. Follow [Microsoft’s native client setup](https://learn.microsoft.com/en-us/entra/identity/app-proxy/application-proxy-configure-native-client-application)
+with a public native client registration and the redirect URI `t3code://proxy-auth/callback`, grant it the
+published application's delegated permission, and complete any required admin
+consent. No client secret is needed. You need permission to manage access to
+save or disable this configuration. Tenant policies that require an approved
+broker or a compliant device may require a different client setup.
 
 ### Reach one machine several ways
 

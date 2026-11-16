@@ -1,3 +1,5 @@
+import { DEVICE_MJPEG_STREAM_MEDIA_TYPE } from "@t3tools/contracts/device-stream";
+import { readMjpegFrames } from "./mjpeg.ts";
 // @effect-diagnostics globalFetch:off globalTimers:off - This browser and WebView transport runs without an Effect runtime.
 
 import {
@@ -9,7 +11,7 @@ import {
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import { createCanvasFrameSink, type DeviceFrameSink } from "./frame.ts";
-import { type DeviceHubAccess, withDeviceHubQuery } from "./hubAccess.ts";
+import { type DeviceHubAccess, type StreamSocket, withDeviceHubQuery } from "./hubAccess.ts";
 import type { DevicePlatform } from "@t3tools/contracts";
 
 export type DeviceStreamStatus = "connecting" | "streaming" | "error";
@@ -121,6 +123,12 @@ export interface DeviceStreamTarget {
   readonly videoOnly?: boolean;
   /** The host speaks only serve-sim's AVCC stream and input socket, on both platforms (Simlock). */
   readonly serveSimOnly?: boolean;
+}
+
+export interface DeviceStreamTransport {
+  readonly connectSocket?: (url: string) => StreamSocket;
+  /** Custom HTTP authentication also applies to MJPEG, which an <img> cannot carry. */
+  readonly fetch?: typeof globalThis.fetch;
 }
 
 export type DeviceHardwareButton = "home" | "back" | "recents" | "power" | "appSwitcher";
@@ -403,8 +411,11 @@ export function createDeviceStreamClient(
   target: DeviceStreamTarget,
   output: HTMLCanvasElement | DeviceFrameSink,
   events: DeviceStreamEvents,
+  transport: DeviceStreamTransport = {},
 ): DeviceStreamClient {
   const { access, platform, deviceId } = target;
+  const connectSocket = transport.connectSocket ?? ((url: string) => new WebSocket(url));
+  const fetch = transport.fetch ?? globalThis.fetch;
   const sink = "present" in output ? output : createCanvasFrameSink(output);
   // Android normally streams over serve-emu's socket; a serve-sim-only host serves it like iOS.
   const serveSimOnly = target.serveSimOnly === true;
@@ -418,7 +429,7 @@ export function createDeviceStreamClient(
     isWebCodecsSupported() && !(platform === "ios" && target.preferMjpeg && !serveSimOnly);
 
   let stopped = true;
-  let socket: WebSocket | null = null;
+  let socket: StreamSocket | null = null;
   let controller: AbortController | null = null;
   const retryTimers = new Map<"video" | "input", ReturnType<typeof setTimeout>>();
   let primeController: AbortController | null = null;
@@ -567,8 +578,13 @@ export function createDeviceStreamClient(
     controller = null;
     closeDecoder();
     connecting();
-    events.onMjpegFallback(mjpegUrl());
-    if (!releaseImage) observeMjpegImage();
+    if (transport.fetch) {
+      events.onCanvasVideo?.();
+      void readFetchedMjpeg();
+    } else {
+      events.onMjpegFallback(mjpegUrl());
+      if (!releaseImage) observeMjpegImage();
+    }
   };
 
   const paint = (source: CanvasImageSource, width: number, height: number) => {
@@ -825,6 +841,63 @@ export function createDeviceStreamClient(
     }
   };
 
+  const readFetchedMjpeg = async () => {
+    const lifecycle = generation;
+    const videoController = new AbortController();
+    controller = videoController;
+    const isCurrent = () => !stopped && generation === lifecycle && controller === videoController;
+    try {
+      const response = await fetch(mjpegUrl(), {
+        headers: { accept: DEVICE_MJPEG_STREAM_MEDIA_TYPE },
+        signal: videoController.signal,
+        credentials: access.credentials ? "include" : "same-origin",
+      });
+      if (!isCurrent()) {
+        await response.body?.cancel();
+        return;
+      }
+      if (response.status === 401 || response.status === 403) return handleUnauthorized();
+      if (response.status === 409) {
+        const locked = decodeTransportLocked(await response.json().catch(() => null));
+        if (!isCurrent()) return;
+        controller = null;
+        videoController.abort();
+        void switchToWebRtc(
+          "This browser cannot play this device's WebRTC stream.",
+          Option.isSome(locked),
+        );
+        return;
+      }
+      if (!response.ok || !response.body) throw new Error("Device video is unavailable.");
+      for await (const jpeg of readMjpegFrames(
+        response.body,
+        response.headers.get("content-type") ?? "",
+        videoController.signal,
+      )) {
+        if (!isCurrent()) return;
+        let bitmap: ImageBitmap;
+        try {
+          bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
+        } catch {
+          continue;
+        }
+        try {
+          if (isCurrent()) paint(bitmap, bitmap.width, bitmap.height);
+        } finally {
+          bitmap.close();
+        }
+      }
+    } catch {
+      // Network and decode failures reuse the existing bounded reconnect path.
+    }
+    if (isCurrent()) {
+      controller = null;
+      videoController.abort();
+      connecting("Device video disconnected. Reconnecting…");
+      scheduleRetry("video", () => void readFetchedMjpeg());
+    }
+  };
+
   /**
    * serve-sim's helper only accepts HID and pushes its screen config once
    * screen capture is running, and the AVCC stream does not reliably start
@@ -836,6 +909,7 @@ export function createDeviceStreamClient(
     const timeout = setTimeout(() => controller.abort(), 2_000);
     try {
       const response = await fetch(httpUrl(`/helper/${device}/stream.mjpeg`), {
+        ...(transport.fetch ? { headers: { accept: DEVICE_MJPEG_STREAM_MEDIA_TYPE } } : {}),
         signal: controller.signal,
         credentials: access.credentials ? "include" : "same-origin",
       });
@@ -1089,6 +1163,7 @@ export function createDeviceStreamClient(
           onMjpegFallback: () => {},
           onUnauthorized: handleUnauthorized,
         },
+        transport,
       );
     });
     for (const panel of panelClients) panel.start();
@@ -1099,12 +1174,12 @@ export function createDeviceStreamClient(
     const session = generation;
     if (!serveSimOnly) await primeIosHelper(session);
     if (stopped || generation !== session) return;
-    const ws = new WebSocket(wsUrl(`/helper/ws?device=${device}`));
+    const ws = connectSocket(wsUrl(`/helper/ws?device=${device}`));
     ws.binaryType = "arraybuffer";
     socket = ws;
     iosInputAdmitted = false;
     iosInputUnavailable = false;
-    ws.onmessage = (event) => {
+    ws.addEventListener("message", (event) => {
       if (stopped || socket !== ws) return;
       if (!(event.data instanceof ArrayBuffer)) return;
       const bytes = new Uint8Array(event.data);
@@ -1156,8 +1231,8 @@ export function createDeviceStreamClient(
           }
         }
       } catch {}
-    };
-    ws.onclose = (event) => {
+    });
+    ws.addEventListener("close", (event) => {
       if (socket !== ws) return;
       socket = null;
       iosInputAdmitted = false;
@@ -1176,24 +1251,24 @@ export function createDeviceStreamClient(
       )
         return handleUnauthorized();
       scheduleRetry("input", () => void connectIosInput());
-    };
-    ws.onerror = () => ws.close();
+    });
+    ws.addEventListener("error", () => ws.close());
   };
 
   /** `inputOnly` keeps a socket for input beside a WebRTC feed, so its reconnects leave video alone. */
   const connectAndroid = (inputOnly = false) => {
     if (stopped) return;
-    const ws = new WebSocket(
+    const ws = connectSocket(
       wsUrl(`/ws?device=${device}&${inputOnly ? "video=0" : "frame-meta=1"}`),
     );
     ws.binaryType = "arraybuffer";
     socket = ws;
-    ws.onopen = () => {
+    ws.addEventListener("open", () => {
       if (stopped || socket !== ws) return;
       if (!inputOnly) connecting();
       events.onInputConnected(true);
-    };
-    ws.onmessage = (event) => {
+    });
+    ws.addEventListener("message", (event) => {
       if (stopped || socket !== ws || inputOnly) return;
       if (typeof event.data === "string") {
         // The encoder restarts at a new size when the device rotates; the
@@ -1233,8 +1308,8 @@ export function createDeviceStreamClient(
         return;
       }
       decode(isKey, packet.data, packet.timestamp);
-    };
-    ws.onclose = (event) => {
+    });
+    ws.addEventListener("close", (event) => {
       if (socket !== ws) return;
       socket = null;
       closeDecoder();
@@ -1252,8 +1327,8 @@ export function createDeviceStreamClient(
       }
       // A full socket re-probes, so one failed /api read does not pin SEMU on a WebRTC host.
       scheduleRetry("input", () => (inputOnly ? connectAndroid(true) : void startAndroid()));
-    };
-    ws.onerror = () => ws.close();
+    });
+    ws.addEventListener("error", () => ws.close());
   };
 
   const startAndroid = async () => {

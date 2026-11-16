@@ -1,6 +1,6 @@
 import { SymbolView } from "./ui/AppSymbol";
 import { AppText } from "./ui/AppText";
-import { Image } from "expo-image";
+import { EnvironmentImage as Image } from "./EnvironmentImage";
 import { memo, useLayoutEffect, useState } from "react";
 import { View } from "react-native";
 import type { EnvironmentId, ProjectIconOverride } from "@t3tools/contracts";

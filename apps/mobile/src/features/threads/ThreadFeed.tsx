@@ -125,7 +125,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Image as ExpoImage } from "expo-image";
+import { EnvironmentImage as ExpoImage } from "../../components/EnvironmentImage";
 import { useResolveClassNames } from "uniwind";
 import { useFilePreviewGallery, FilePreviewGallery } from "../../components/FilePreviewGallery";
 import { assetImageSource } from "../../lib/assetImageSource";

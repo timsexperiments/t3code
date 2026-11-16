@@ -10,6 +10,8 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
   return (
     !url.includes("expo-development-client") &&
     !url.includes("://expo-sharing") &&
+    // The authentication session owns this callback; it must not navigate to a screen.
+    !/^[a-z][\w+.-]*:\/\/proxy-auth\/callback(?:[?#]|$)/i.test(url) &&
     !/^t3code(-dev|-preview)?:\/*$/.test(url) &&
     (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(url.split(/[?#]/)[0] ?? ""))
   );

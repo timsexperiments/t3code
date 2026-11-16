@@ -1,3 +1,4 @@
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync or sign.
 import * as NodeCrypto from "node:crypto";
 
@@ -108,6 +109,35 @@ const makeDpopKey = () => {
 };
 
 it.layer(NodeServices.layer)("EnvironmentAuth.layer", (it) => {
+  it.effect("keeps T3 cookie scopes authoritative when a native proxy owns Authorization", () =>
+    Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const sessions = yield* SessionStore.SessionStore;
+      const issued = yield* sessions.issue({
+        method: "bearer-access-token",
+        scopes: ["orchestration:read"],
+      });
+      const request = HttpServerRequest.fromWeb(
+        new Request("https://host.example.test/api/auth/session", {
+          headers: {
+            cookie: `${sessions.cookieName}=${issued.token}`,
+            authorization: "Bearer entra-gateway-token",
+          },
+        }),
+      );
+      const verified = yield* auth.authenticateHttpRequest(request);
+      expect(verified.sessionId).toBe(issued.sessionId);
+      expect(verified.scopes).toEqual(["orchestration:read"]);
+      const proxyOnly = HttpServerRequest.fromWeb(
+        new Request("https://host.example.test/api/auth/session", {
+          headers: { authorization: "Bearer entra-gateway-token" },
+        }),
+      );
+      const rejected = yield* auth.authenticateHttpRequest(proxyOnly).pipe(Effect.flip);
+      expect(EnvironmentAuth.isServerAuthCredentialError(rejected)).toBe(true);
+    }).pipe(Effect.provide(layerEnvironmentAuth())),
+  );
+
   it.effect("uses the reusable dev cookie without overriding a normal scoped cookie", () =>
     Effect.gen(function* () {
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

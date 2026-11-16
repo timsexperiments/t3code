@@ -527,3 +527,55 @@ it.effect("rejects protected unary and streamed RPCs outside a guarded command",
     expect(writes).toBe(0);
   }),
 );
+
+it.effect(
+  "requires access management at the destination to configure or disable gateway authentication",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const settings = createCommandPermissions(runtime, WS_METHODS.serverUpdateSettings);
+        const input = { patch: { proxyAuthentication: null } };
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthSettingsWriteScope],
+            permissions: [AuthSettingsWriteScope],
+          }),
+        );
+        expect(registry.get(settings.permissionAtom(env, input))).toBe(false);
+        expect(
+          (yield* settings.authorize(registry, env, input).pipe(Effect.flip)).requiredScope,
+        ).toBe(AuthAccessWriteScope);
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthAccessWriteScope],
+            permissions: [AuthAccessWriteScope],
+          }),
+        );
+        expect(registry.get(settings.permissionAtom(env, input))).toBe(true);
+        yield* settings.authorize(registry, env, input);
+        expect(registry.get(settings.permissionAtom(other, input))).toBe(false);
+        const mixed = { patch: { proxyAuthentication: null, reviewGuidesEnabled: true } };
+        expect(registry.get(settings.permissionAtom(env, mixed))).toBe(false);
+        expect(
+          (yield* settings.authorize(registry, env, mixed).pipe(Effect.flip)).requiredPermission,
+        ).toBe(AuthSettingsWriteScope);
+        const enabled = {
+          patch: {
+            proxyAuthentication: {
+              kind: "entra-application-proxy",
+              tenantId: "11111111-1111-4111-8111-111111111111",
+              clientId: "22222222-2222-4222-8222-222222222222",
+              scope: "api://resource/user_impersonation",
+            },
+          },
+        };
+        expect(registry.get(settings.permissionAtom(env, enabled))).toBe(true);
+        yield* settings.authorize(registry, env, enabled);
+      }),
+    ),
+);

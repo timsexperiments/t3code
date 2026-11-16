@@ -19,7 +19,7 @@ vi.mock("expo-image", () => ({
     return <img alt="" />;
   },
 }));
-vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
+vi.mock("../connection/proxyAuthNetwork", () => ({ proxyAuthenticatedStreamFetch: vi.fn() }));
 vi.mock("react-native-svg", () => ({ parse: vi.fn(), SvgAst: () => null }));
 vi.mock("@t3tools/client-runtime/state/assets", () => ({ MISSING_FILE_ACCESS_MESSAGE: "" }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
@@ -38,7 +38,7 @@ vi.mock("../../state/assets", () => ({ useAssetUrlState: vi.fn() }));
 
 import { RegistryContext } from "@effect/atom-react";
 import { AtomRegistry } from "effect/reactivity";
-import { fetch } from "expo/fetch";
+import { proxyAuthenticatedStreamFetch as fetch } from "../connection/proxyAuthNetwork";
 import { parse } from "react-native-svg";
 
 import { ThreadMarkdownImageView } from "./ThreadMarkdownImage";

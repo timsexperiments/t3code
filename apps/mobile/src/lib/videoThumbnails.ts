@@ -1,6 +1,7 @@
 import type { VideoThumbnail } from "expo-video";
 
 import type { AttachmentPreviewFile } from "./attachmentDownload";
+import { environmentMediaSource } from "./environmentMediaSource";
 
 const thumbnails = new Map<string, VideoThumbnail>();
 const MAX_CACHED_THUMBNAILS = 32;
@@ -26,7 +27,9 @@ async function extractFrame(uri: string, signal: AbortSignal) {
     signal.addEventListener("abort", cancel, { once: true });
     timeout = setTimeout(cancel, 15_000);
     const frame = (async () => {
-      await player.replaceAsync({ uri, contentType: "progressive" });
+      const source = await environmentMediaSource(uri);
+      if (disposed || signal.aborted) return null;
+      await player.replaceAsync({ ...source, contentType: "progressive" });
       if (disposed || signal.aborted) return null;
       const [thumbnail] = await player.generateThumbnailsAsync([0], {
         maxWidth: 480,

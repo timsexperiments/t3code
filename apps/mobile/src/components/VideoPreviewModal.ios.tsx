@@ -5,6 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffect, useEffectEvent, useId } from "react";
 
 import { loadLocalAttachmentPreview } from "../lib/localAttachmentPreview";
+import { environmentMediaSource } from "../lib/environmentMediaSource";
 import { usePreviewPresentation, videoPreviewKey } from "../lib/previewPresentation";
 import { fullscreenVideoClosed, fullscreenVideoOpened } from "../lib/videoAudioSession";
 import { mediaVideoPreviewUri, type VideoPreviewSource } from "../lib/videoPreviewSource";
@@ -25,6 +26,7 @@ const NativeControls = requireNativeModule<{
     title: string,
     sourceIdentifier: string,
     identifier: string,
+    headers: Record<string, string>,
   ): Promise<void>;
   dismissVideo(identifier: string): Promise<void>;
   addListener(
@@ -100,6 +102,7 @@ function NativeVideoPreview(props: {
           : null;
       if (localAttachment !== null && !file) return;
       const uri = file?.uri ?? (await resolvePlaybackUrl());
+      const video = await environmentMediaSource(uri);
       if (controller.signal.aborted) {
         file?.dispose();
         return;
@@ -113,7 +116,13 @@ function NativeVideoPreview(props: {
       }
       ready = true;
       const presented = await settlePromise(() =>
-        NativeControls.presentVideo(uri, name, source.sourceIdentifier ?? "", identifier),
+        NativeControls.presentVideo(
+          uri,
+          name,
+          source.sourceIdentifier ?? "",
+          identifier,
+          "headers" in video ? video.headers : {},
+        ),
       );
       // Native completion follows dismissal, so local playback keeps its file lease.
       file?.dispose();

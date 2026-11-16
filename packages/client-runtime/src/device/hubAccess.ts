@@ -11,3 +11,8 @@ export const withDeviceHubQuery = (url: string, access: DeviceHubAccess): string
   const separator = url.includes("?") ? "&" : "?";
   return `${url}${separator}${new URLSearchParams(entries).toString()}`;
 };
+
+export type StreamSocket = Pick<
+  WebSocket,
+  "binaryType" | "readyState" | "send" | "close" | "addEventListener"
+>;

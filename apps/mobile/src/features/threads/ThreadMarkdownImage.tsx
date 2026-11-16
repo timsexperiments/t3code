@@ -4,9 +4,8 @@ import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Image } from "expo-image";
+import { EnvironmentImage as Image } from "../../components/EnvironmentImage";
 import { createContext, useContext, useId, useState } from "react";
-import { fetch } from "expo/fetch";
 import { parse, SvgAst, type JsxAST } from "react-native-svg";
 import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 
@@ -20,6 +19,7 @@ import { useMediaActions } from "../../state/mediaActions";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
 import { useAssetUrlState } from "../../state/assets";
 import { assetImageCacheKey } from "../../lib/assetImageSource";
+import { proxyAuthenticatedStreamFetch } from "../connection/proxyAuthNetwork";
 import {
   MARKDOWN_IMAGE_MAX_WIDTH,
   type MarkdownImageDisplaySize,
@@ -45,8 +45,8 @@ async function readSvgXml(uri: string, signal: AbortSignal): Promise<string> {
         )
       : content;
   }
-  // expo/fetch, not the runtime HttpClient: it is the one that reads file:// URIs.
-  const response = await fetch(uri, { signal });
+  // The streaming transport also reads file:// URIs and shares the native gateway session.
+  const response = await proxyAuthenticatedStreamFetch(uri, { signal });
   if (!response.ok && !(response.status === 0 && uri.startsWith("file://")))
     throw new Error(`SVG request failed: ${response.status}`);
   return response.text();

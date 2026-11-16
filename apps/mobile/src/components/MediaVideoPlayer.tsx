@@ -15,6 +15,7 @@ import { type MediaActionsSource } from "../lib/mediaActionsSource";
 import { useMediaVideoPlayback } from "../lib/useMediaVideoPlayback";
 import { MediaActionsMenu } from "./MediaActionsMenu";
 import { createAudioPlaybackSession } from "../lib/audioSession";
+import { environmentMediaSource } from "../lib/environmentMediaSource";
 
 function LoadedMediaVideo(props: {
   readonly uri: string;
@@ -74,7 +75,9 @@ function LoadedMediaVideo(props: {
     if (uri === null) throw new Error("Video unavailable");
     playback.pause();
     previousPlaybackRequested.current = false;
-    await player.replaceAsync({ uri, contentType: "progressive" });
+    const source = await environmentMediaSource(uri);
+    if (signal.aborted) return;
+    await player.replaceAsync({ ...source, contentType: "progressive" });
     if (!signal.aborted && props.playRequested) await playIfUninterrupted();
   });
 

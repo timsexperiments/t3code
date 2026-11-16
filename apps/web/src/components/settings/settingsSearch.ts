@@ -1131,6 +1131,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "proxy-authentication",
+    title: "Gateway authentication",
+    to: "/settings/access",
+    searchTerms: [
+      "proxy Cloudflare Access Microsoft Entra Application Proxy mobile sign in tenant client delegated scope",
+    ],
+  },
+  {
     id: "linked-environments",
     peerLinksOnly: true,
     title: "Linked environments",

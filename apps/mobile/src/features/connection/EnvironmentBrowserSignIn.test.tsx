@@ -1,9 +1,24 @@
 import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+
+const proxy = vi.hoisted(() => ({
+  signIn: vi.fn<() => Promise<{ kind: "ready" | "cancelled" }>>(),
+}));
+vi.mock("./proxyAuthSession", () => ({ signInToProxy: proxy.signIn }));
+vi.mock("expo-linking", () => ({ createURL: () => "t3code://proxy-auth/callback" }));
+vi.mock("./proxyAuthNetwork", () => ({
+  proxyAuthenticatedFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+  clearProxyTransport: vi.fn(),
+}));
+vi.mock("./proxyAuthStore", () => ({ clearProxySession: vi.fn(async () => {}) }));
+beforeEach(() => {
+  proxy.signIn.mockReset().mockRejectedValue(new Error("Updated server required"));
+});
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  AppState: { currentState: "active" },
   View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("expo", () => ({ requireNativeModule: () => ({ updateBrowserSession: async () => {} }) }));
@@ -121,6 +136,7 @@ it("opens gateway sign-in and resumes automatically after verifying the native s
   await act(async () => button(screen.container, "Connect").click());
   expect(screen.container.querySelector('[role="dialog"]')).not.toBeNull();
   expect(screen.container.querySelector("output")?.textContent).toBe("not connected");
+  await act(async () => button(screen.container, "Use in-app sign-in").click());
   await act(async () => button(screen.container, "Finish website sign-in").click());
   expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
   expect(screen.container.querySelector("output")?.textContent).toBe("ready");
@@ -149,6 +165,7 @@ it("ignores verification that finishes after the user cancelled", async () => {
   vi.stubGlobal("fetch", fetch);
   using screen = setup();
   await act(async () => button(screen.container, "Connect").click());
+  await act(async () => button(screen.container, "Use in-app sign-in").click());
   await act(async () => button(screen.container, "Finish website sign-in").click());
   await act(async () => button(screen.container, "Cancel sign-in").click());
   await act(async () => verification.resolve(Response.json(descriptor)));
@@ -205,3 +222,69 @@ it.each([
     expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
   },
 );
+
+it("resumes the existing connection after system-browser verification succeeds", async () => {
+  proxy.signIn.mockResolvedValueOnce({ kind: "ready" });
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response("Login", { headers: { "content-type": "text/html" } }))
+      .mockResolvedValue(Response.json(descriptor)),
+  );
+  using screen = setup();
+  await act(async () => button(screen.container, "Connect").click());
+  expect(screen.container.querySelector("output")?.textContent).toBe("ready");
+  expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("leaves the connection cancelled when the system browser is dismissed", async () => {
+  proxy.signIn.mockResolvedValueOnce({ kind: "cancelled" });
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response("Login", { headers: { "content-type": "text/html" } })),
+  );
+  using screen = setup();
+  await act(async () => button(screen.container, "Connect").click());
+  expect(screen.container.querySelector("output")?.textContent).toBe("cancelled");
+  expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("opens the system browser without presenting an intermediate sheet", async () => {
+  const completion = Promise.withResolvers<{ kind: "ready" | "cancelled" }>();
+  proxy.signIn.mockReturnValueOnce(completion.promise);
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response("Login", { headers: { "content-type": "text/html" } })),
+  );
+  using screen = setup();
+  await act(async () => button(screen.container, "Connect").click());
+  expect(proxy.signIn).toHaveBeenCalledTimes(1);
+  expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
+  expect(screen.container.querySelector("output")?.textContent).toBe("not connected");
+  await act(async () => completion.resolve({ kind: "cancelled" }));
+  expect(screen.container.querySelector("output")?.textContent).toBe("cancelled");
+});
+
+it("automatically signs in again when connection discovery encounters an expired cookie", async () => {
+  const { withProxyAuthRecovery } = await import("./proxyAuthRecovery");
+  proxy.signIn.mockResolvedValueOnce({ kind: "ready" });
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(new Response("Login", { headers: { "content-type": "text/html" } }))
+    .mockImplementation(async () => Response.json(descriptor));
+  vi.stubGlobal("fetch", fetch);
+  using screen = setup();
+  let request: Promise<Response> | undefined;
+  await act(async () => {
+    request = withProxyAuthRecovery(fetch)("https://host.example.test/.well-known/t3/environment");
+  });
+  const response = await request;
+  expect(proxy.signIn).toHaveBeenCalledTimes(1);
+  expect(response?.headers.get("content-type")).toContain("application/json");
+  expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
+});

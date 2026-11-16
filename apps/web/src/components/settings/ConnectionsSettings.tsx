@@ -1,3 +1,4 @@
+import { ProxyAuthenticationSettings } from "./ProxyAuthenticationSettings";
 import { SessionPermissions } from "./SessionPermissions";
 import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -1179,6 +1180,10 @@ export function ConnectionsSettings({ view }: { readonly view: "environments" | 
               </ScrollArea>
             </FoldedSettingsSection>
           ) : null}
+          <ProxyAuthenticationSettings
+            key={primaryEnvironmentId}
+            environmentId={primaryEnvironmentId}
+          />
           <AlertDialog
             open={pendingDesktopServerExposureMode !== null && canManageLocalBackend}
             onOpenChange={(open) => {

@@ -4,6 +4,8 @@ import type { PlatformOSType } from "react-native";
 
 export interface DeviceStreamConfiguration {
   readonly access: DeviceHubAccess;
+  readonly nativeSocket?: boolean;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly platform: DevicePlatform;
   readonly deviceId: string;
   /** See `DeviceStreamTarget.serveSimOnly`. */

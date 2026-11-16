@@ -91,3 +91,179 @@ index 9c7eaea..25b8799 100644
      /**
       * Handler for an event emitted when the status of the player changes.
       */
+
+diff --git a/android/src/main/java/expo/modules/video/cache/CacheVariantIndex.kt b/android/src/main/java/expo/modules/video/cache/CacheVariantIndex.kt
+index 2a1c4e325c0beafbcee189ae29efbc190604ff0f..abc06a77bba3abe76b9cc34c6e8734f7dd5461e0 100644
+--- a/android/src/main/java/expo/modules/video/cache/CacheVariantIndex.kt
++++ b/android/src/main/java/expo/modules/video/cache/CacheVariantIndex.kt
+@@ -37,7 +37,7 @@ internal object CacheVariantIndex {
+
+   /**
+    * Headers used to derive the storage key before any response is seen.
+-   * On Android, cookies are considered only when callers pass them in `VideoSource.headers`.
++   * The data source snapshots shared cookies alongside explicit VideoSource headers.
+    */
+   private val provisionalIdentityHeaders = listOf("authorization", "cookie", "proxy-authorization")
+
+diff --git a/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt b/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
+index 0f1207c76c98b17ad835843f9ae5d15951206a81..912e438d52f8e581bb2b6dd82e48f5a049ebc353 100644
+--- a/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
++++ b/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
+@@ -2,6 +2,7 @@ package expo.modules.video
+
+ import android.content.Context
+ import android.content.pm.ApplicationInfo
++import com.facebook.react.modules.network.ForwardingCookieHandler
+ import androidx.annotation.OptIn
+ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.common.util.Util
+@@ -18,20 +19,35 @@ import expo.modules.video.records.VideoSource
+ import expo.modules.video.managers.VideoManager
+ import okhttp3.Interceptor
+ import okhttp3.OkHttpClient
++import okhttp3.JavaNetCookieJar
++import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+ import okhttp3.Response
+ import okhttp3.ResponseBody.Companion.asResponseBody
+ import okio.ForwardingSource
+ import okio.buffer
+ import java.util.concurrent.ConcurrentHashMap
+
++// Use the same domain/path-aware cookie store as React Native fetch and WebView.
++private val videoCookieJar = JavaNetCookieJar(ForwardingCookieHandler())
++
++private fun cacheRequestHeaders(videoSource: VideoSource): Map<String, String> {
++  val headers = videoSource.headers ?: emptyMap()
++  if (headers.keys.any { it.equals("cookie", ignoreCase = true) }) return headers
++  val url = videoSource.uri?.toString()?.toHttpUrlOrNull() ?: return headers
++  val cookies = videoCookieJar.loadForRequest(url)
++  if (cookies.isEmpty()) return headers
++  return headers + ("Cookie" to cookies.joinToString("; ") { "${it.name}=${it.value}" })
++}
++
+ @OptIn(UnstableApi::class)
+ fun buildBaseDataSourceFactory(
+   context: Context,
+   videoSource: VideoSource,
+-  cacheStorageKey: String? = null
++  cacheStorageKey: String? = null,
++  cacheHeaders: Map<String, String>? = null
+ ): DataSource.Factory {
+   return if (videoSource.uri?.scheme?.startsWith("http") == true) {
+-    buildOkHttpDataSourceFactory(context, videoSource, cacheStorageKey)
++    buildOkHttpDataSourceFactory(context, videoSource, cacheStorageKey, cacheHeaders)
+   } else {
+     DefaultDataSource.Factory(context)
+   }
+@@ -41,11 +57,12 @@ fun buildBaseDataSourceFactory(
+ fun buildOkHttpDataSourceFactory(
+   context: Context,
+   videoSource: VideoSource,
+-  cacheStorageKey: String? = null
++  cacheStorageKey: String? = null,
++  cacheHeaders: Map<String, String>? = null
+ ): OkHttpDataSource.Factory {
+-  val clientBuilder = OkHttpClient.Builder()
++  val clientBuilder = OkHttpClient.Builder().cookieJar(videoCookieJar)
+   if (videoSource.useCaching) {
+-    clientBuilder.addNetworkInterceptor(buildCacheVariantRecorder(context, videoSource, cacheStorageKey))
++    clientBuilder.addNetworkInterceptor(buildCacheVariantRecorder(context, videoSource, cacheStorageKey, cacheHeaders ?: cacheRequestHeaders(videoSource)))
+   }
+   val client = clientBuilder.build()
+
+@@ -70,7 +87,7 @@ fun buildCacheDataSourceFactory(
+   context: Context,
+   videoSource: VideoSource
+ ): DataSource.Factory {
+-  val requestHeaders = videoSource.headers ?: emptyMap()
++  val requestHeaders = cacheRequestHeaders(videoSource)
+   val sourceUrl = videoSource.uri?.toString()
+   val storageKeyResult = sourceUrl?.let { CacheVariantIndex.storageKeyResult(context, it, requestHeaders) }
+   val storageKey = storageKeyResult?.storageKey
+@@ -80,7 +97,7 @@ fun buildCacheDataSourceFactory(
+     if (sourceUrl != null && storageKey != null) {
+       evictCacheEntry(sourceUrl, storageKey)
+     }
+-    return buildBaseDataSourceFactory(context, videoSource, storageKey)
++    return buildBaseDataSourceFactory(context, videoSource, storageKey, requestHeaders)
+   }
+   if (storageKeyResult?.canReadFromCache != true) {
+     if (sourceUrl != null && storageKey != null) {
+@@ -91,7 +108,7 @@ fun buildCacheDataSourceFactory(
+     setCache(VideoManager.cache.instance)
+     setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+     setCacheKeyFactory(ExpoVideoCacheKeyFactory(context, requestHeaders, sourceUrl, storageKey))
+-    setUpstreamDataSourceFactory(buildBaseDataSourceFactory(context, videoSource, storageKey))
++    setUpstreamDataSourceFactory(buildBaseDataSourceFactory(context, videoSource, storageKey, requestHeaders))
+   }
+ }
+
+@@ -99,13 +116,13 @@ fun buildCacheDataSourceFactory(
+ private fun buildCacheVariantRecorder(
+   context: Context,
+   videoSource: VideoSource,
+-  cacheStorageKey: String?
++  cacheStorageKey: String?,
++  requestHeaders: Map<String, String>
+ ): Interceptor {
+   // Captured once: the original `videoSource.uri` is what later cache reads
+   // key against, even if the network response was reached through redirects.
+   // `Vary` is intentionally read from the terminal response seen by Media3.
+   val sourceUrl = videoSource.uri?.toString()
+-  val requestHeaders = videoSource.headers ?: emptyMap()
+   // Media3's `CacheDataSource` issues many partial/range requests for a single
+   // video, all sharing the same URL and response headers. The variant only
+   // needs to be recorded once per storage key; tracking the keys we've already
+diff --git a/ios/Cache/CacheVideoAssetTransportProvider.swift b/ios/Cache/CacheVideoAssetTransportProvider.swift
+index 59543ee71407b64322addb20ecc0c0da09d9e00a..b3c923e7e9468f4f85a013149c65e901c8706403 100644
+--- a/ios/Cache/CacheVideoAssetTransportProvider.swift
++++ b/ios/Cache/CacheVideoAssetTransportProvider.swift
+@@ -58,7 +58,7 @@ internal final class CacheVideoAssetTransportProvider: VideoAssetTransportProvid
+
+     return VideoAssetLoadPlan(
+       assetURL: urlWithCustomScheme,
+-      assetOptions: VideoAsset.assetOptions(headers: source.headers),
++      assetOptions: VideoAsset.assetOptions(headers: source.headers, url: source.url),
+       resourceLoaderDelegate: delegate,
+       resourceLoaderQueue: VideoCacheManager.shared.cacheQueue,
+       attachErrorHandler: { errorHandler in
+diff --git a/ios/VideoAsset.swift b/ios/VideoAsset.swift
+index ea1043e4f62718244ddfab88394c85ff617c6224..20d70806277fbf815be15f876bbfdbf341f20ad6 100644
+--- a/ios/VideoAsset.swift
++++ b/ios/VideoAsset.swift
+@@ -24,7 +24,7 @@ internal class VideoAsset: AVURLAsset, @unchecked Sendable {
+       self.effectiveContentType = loadPlan.reportedContentTypeHint ?? videoSource.contentType
+       self.preAssetLoadCallback = loadPlan.prepareAsset
+       self.onAssetDeinit = loadPlan.onAssetDeinit
+-      super.init(url: loadPlan.assetURL, options: loadPlan.assetOptions ?? Self.assetOptions(headers: videoSource.headers))
++      super.init(url: loadPlan.assetURL, options: loadPlan.assetOptions ?? Self.assetOptions(headers: videoSource.headers, url: url))
+
+       if let resourceLoaderDelegate = loadPlan.resourceLoaderDelegate {
+         self.resourceLoaderDelegateRef = resourceLoaderDelegate
+@@ -42,7 +42,7 @@ internal class VideoAsset: AVURLAsset, @unchecked Sendable {
+     self.effectiveContentType = videoSource.contentType
+     self.preAssetLoadCallback = nil
+     self.onAssetDeinit = nil
+-    super.init(url: url, options: Self.assetOptions(headers: videoSource.headers))
++    super.init(url: url, options: Self.assetOptions(headers: videoSource.headers, url: url))
+   }
+
+   deinit {
+@@ -79,11 +79,14 @@ internal class VideoAsset: AVURLAsset, @unchecked Sendable {
+     return cachesDirectory.path
+   }
+
+-  static func assetOptions(headers: [String: String]?) -> [String: Any]? {
++  static func assetOptions(headers: [String: String]?, url: URL) -> [String: Any] {
++    var options: [String: Any] = [
++      AVURLAssetHTTPCookiesKey: HTTPCookieStorage.shared.cookies(for: url) ?? []
++    ]
+     if let headers {
+-      return ["AVURLAssetHTTPHeaderFieldsKey": headers]
++      options["AVURLAssetHTTPHeaderFieldsKey"] = headers
+     }
+-    return nil
++    return options
+   }
+
+   static func createCacheDirectoryIfNeeded() {

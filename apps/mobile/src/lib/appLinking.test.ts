@@ -31,6 +31,15 @@ describe("shouldHandleAppLink", () => {
       expect(shouldHandleAppLink(url, true)).toBe(false);
     },
   );
+
+  it.each([
+    "t3code://proxy-auth/callback#response=encrypted",
+    "t3code-dev://proxy-auth/callback?code=one-time&state=nonce",
+    "t3code-preview://proxy-auth/callback?error=access_denied",
+  ])("leaves authentication callback %s to the browser session", (url) => {
+    expect(shouldHandleAppLink(url, true)).toBe(false);
+    expect(shouldHandleAppLink(url, false)).toBe(false);
+  });
 });
 
 describe("cloud-only deep links", () => {

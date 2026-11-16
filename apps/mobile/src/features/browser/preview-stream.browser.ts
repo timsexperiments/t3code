@@ -1,3 +1,4 @@
+import { createStreamSocketTransport } from "../connection/streamSocketBridge.browser";
 import {
   createPreviewFramePainter,
   createPreviewStreamClient,
@@ -49,6 +50,7 @@ interface Viewer {
 }
 
 let activeViewer: Viewer | null = null;
+let nativeSocketTransport: ReturnType<typeof createStreamSocketTransport> | undefined;
 
 export function stop() {
   activeViewer?.stop();
@@ -70,6 +72,9 @@ export function start(configuration: PreviewStreamConfiguration) {
     window.ReactNativeWebView.postMessage(JSON.stringify(message));
   };
   const { interactive } = configuration;
+  const connectSocket = configuration.nativeSocket
+    ? (nativeSocketTransport ??= createStreamSocketTransport())
+    : undefined;
   document.body.style.background = configuration.background;
   const container = document.createElement("div");
   const canvas = document.createElement("canvas");
@@ -225,6 +230,7 @@ export function start(configuration: PreviewStreamConfiguration) {
         onGone: () => post({ type: "gone" }),
         onHostSetup: (setup) => post({ type: "hostSetup", ...setup }),
       },
+      connectSocket,
     );
     client = next;
   };

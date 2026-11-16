@@ -9,6 +9,8 @@ import {
 } from "../lib/attachmentDownload";
 import { usePreviewPresentation } from "../lib/previewPresentation";
 import { refreshAssetUrl } from "../state/assets";
+import { cacheEnvironmentImage } from "../lib/environmentImage";
+import { assetImageCacheKey } from "../lib/assetImageSource";
 import { filePreviewGallery, filePreviewKey, filePreviewName } from "../lib/filePreviewGallery";
 import { FilePreviewGallery } from "./FilePreviewGallery";
 import { FilePreview } from "./FilePreview";
@@ -64,7 +66,17 @@ async function resolvePreviewItem(
         "Reconnect to this environment and try again. The file may have been moved or deleted.",
       );
     });
-  return { source: { ...item, name, uri: url + (item.srcFragment ?? "") } };
+  const uri =
+    item.kind === "image"
+      ? await cacheEnvironmentImage(
+          {
+            uri: url,
+            cacheKey: assetImageCacheKey(item.environmentId, item.resource),
+          },
+          signal,
+        )
+      : url;
+  return { source: { ...item, name, uri: uri + (item.srcFragment ?? "") } };
 }
 
 function ResolvedFilePreview(props: {

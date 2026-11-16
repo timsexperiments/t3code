@@ -19,6 +19,7 @@ import {
   releaseAudioSession,
 } from "../../lib/audioSession";
 import { usePlaybackAudioPlayer } from "../voice-input/usePlaybackAudioPlayer";
+import { environmentMediaSource } from "../../lib/environmentMediaSource";
 
 type PreviewProps = {
   readonly source: FilePreviewSource;
@@ -152,7 +153,9 @@ function InlineAudio(props: PreviewProps & { readonly resolveUri: () => Promise<
             setError(true);
             return;
           }
-          player.replace({ uri });
+          const source = await environmentMediaSource(uri);
+          if (!isCurrentRequest() || AppState.currentState !== "active") return;
+          player.replace(source);
         } else if (status.didJustFinish || status.currentTime >= status.duration) {
           await player.seekTo(0);
         }

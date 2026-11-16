@@ -1,5 +1,11 @@
 package expo.modules.t3nativecontrols
 
+import android.webkit.CookieManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import expo.modules.kotlin.functions.Queues
 import android.content.Intent
 import android.text.format.DateFormat
 import androidx.core.content.FileProvider
@@ -20,6 +26,62 @@ class T3NativeControlsModule : Module() {
       val context = appContext.reactContext ?: error("The app is not active.")
       DateFormat.is24HourFormat(context)
     }
+
+    AsyncFunction("updateBrowserSession") { origin: String, clear: Boolean, promise: Promise ->
+      val url = URI(origin)
+      require(url.scheme == "https" && url.host != null && url.userInfo == null) { "Invalid proxy origin." }
+      val manager = CookieManager.getInstance()
+      if (!clear) {
+        // React Native HTTP and WebSocket clients already use this same CookieManager.
+        promise.resolve(null)
+      } else {
+        val names = (manager.getCookie(origin) ?: "").split(';').mapNotNull {
+          it.substringBefore('=').trim().takeIf { name -> name.matches(Regex("[A-Za-z0-9_!#$%&'*+.^`|~-]+")) }
+        }.toSet()
+        val labels = url.host.split('.')
+        val domains = labels.indices.map { labels.drop(it).joinToString(".") }
+        val removals = names.flatMap { name ->
+          listOf("$name=; Max-Age=0; Path=/; Secure; HttpOnly") + domains.map { domain ->
+            "$name=; Max-Age=0; Path=/; Secure; HttpOnly; Domain=$domain"
+          }
+        }
+        if (removals.isEmpty()) promise.resolve(null)
+        else {
+          var remaining = removals.size
+          removals.forEach { cookie -> manager.setCookie(origin, cookie) {
+            remaining -= 1
+            if (remaining == 0) { manager.flush(); promise.resolve(null) }
+          } }
+        }
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("installProxySessionCookie") { origin: String, name: String, token: String, promise: Promise ->
+      val url = URI(origin)
+      require(url.scheme == "https" && url.host != null && url.userInfo == null) { "Invalid proxy origin." }
+      require(name.matches(Regex("t3_session(?:_[A-Za-z0-9_]+)?"))) { "Invalid T3 cookie name." }
+      require(token.isNotEmpty() && token.length <= 16_384 && !token.any { it == ';' || it == ',' || it == '\r' || it == '\n' }) { "Invalid T3 credential." }
+      CookieManager.getInstance().setCookie(origin, "$name=$token; Path=/; Secure; HttpOnly") { accepted ->
+        if (accepted) promise.resolve(null)
+        else promise.reject("ERR_PROXY_COOKIE", "Could not prepare the T3 session.", null)
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("installProxyAccessCookie") { origin: String, token: String, expiresAt: Double, promise: Promise ->
+      val url = URI(origin)
+      require(url.scheme == "https" && url.host != null && url.userInfo == null) { "Invalid proxy origin." }
+      require(token.length <= 16_384 && token.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) { "Invalid proxy credential." }
+      require(expiresAt.isFinite() && expiresAt > System.currentTimeMillis()) { "Proxy credential expired." }
+      val format = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
+      format.timeZone = TimeZone.getTimeZone("GMT")
+      val expires = format.format(Date(expiresAt.toLong()))
+      CookieManager.getInstance().setCookie(origin, "CF_Authorization=$token; Path=/; Secure; HttpOnly; Expires=$expires") { accepted ->
+        if (accepted) {
+          CookieManager.getInstance().flush()
+          promise.resolve(null)
+        } else promise.reject("ERR_PROXY_COOKIE", "Could not save the proxy sign-in session.", null)
+      }
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("openFile") { uri: String, mimeType: String, promise: Promise ->
       check(filePreviewPromise == null) { "A document viewer is already open." }

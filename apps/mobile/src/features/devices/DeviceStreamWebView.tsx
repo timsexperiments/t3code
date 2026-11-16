@@ -1,3 +1,6 @@
+import { useEnvironmentMediaSource } from "../../native/useEnvironmentMediaSource";
+import { hasProxySession } from "../connection/proxyAuthStore";
+import { useStreamSocketBridge } from "../connection/useStreamSocketBridge";
 import { Button } from "../../components/ui/Button";
 import deviceStreamScript from "@t3tools/mobile-device-stream";
 import {
@@ -38,11 +41,43 @@ type NativeStreamBridge = {
 export function DeviceStreamWebView({
   ref,
   ...props
-}: DeviceStreamConfiguration & NativeStreamBridge) {
+}: Omit<DeviceStreamConfiguration, "nativeSocket" | "headers"> & NativeStreamBridge) {
   const [attempt, setAttempt] = useState(0);
   const processRetried = useRef(false);
+  const [previousAccess, setPreviousAccess] = useState(props.access);
+  if (props.access !== previousAccess) {
+    setPreviousAccess(props.access);
+    setAttempt((value) => value + 1);
+  }
+  const nativeSocket = hasProxySession(new URL(props.access.httpBase).origin);
+  const media = useEnvironmentMediaSource(nativeSocket ? props.access.httpBase : null, attempt);
+  const headers = media.source && "headers" in media.source ? media.source.headers : undefined;
+  const retry = () => {
+    processRetried.current = false;
+    setAttempt((value) => value + 1);
+    void props.onUnauthorized();
+  };
+  if (nativeSocket && media.source === null)
+    return (
+      <View className="flex-1 items-center justify-center gap-4 px-6">
+        {media.failed ? (
+          <>
+            <AppText className="text-center text-sm text-foreground-muted">
+              The device session could not be renewed. Reconnect to try again.
+            </AppText>
+            <Button label="Retry" tone="secondary" onPress={retry} />
+          </>
+        ) : (
+          <AppActivityIndicator colorClassName="accent-icon" />
+        )}
+      </View>
+    );
+  // Only our bundled, navigation-locked viewer receives these headers. Its fetch adapter
+  // restricts them to this device endpoint; project and MCP documents never receive them.
   const configuration = JSON.stringify({
     access: props.access,
+    nativeSocket,
+    ...(headers ? { headers } : {}),
     platform: props.platform,
     deviceId: props.deviceId,
     ...(props.serveSimOnly ? { serveSimOnly: true } : {}),
@@ -53,15 +88,16 @@ export function DeviceStreamWebView({
       key={`${attempt}:${configuration}`}
       ref={ref}
       configuration={configuration}
-      baseUrl={deviceStreamBaseUrl(Platform.OS, props.platform, props.access.httpBase)}
+      socketBase={nativeSocket ? props.access.wsBase : null}
+      baseUrl={
+        headers
+          ? `${new URL(props.access.httpBase).origin}/`
+          : deviceStreamBaseUrl(Platform.OS, props.platform, props.access.httpBase)
+      }
       background={props.colors.background}
       onUnauthorized={props.onUnauthorized}
       onInputConnected={props.onInputConnected}
-      onRetry={() => {
-        processRetried.current = false;
-        setAttempt((attempt) => attempt + 1);
-        void props.onUnauthorized();
-      }}
+      onRetry={retry}
       onStreaming={() => {
         processRetried.current = false;
       }}
@@ -79,6 +115,7 @@ export function DeviceStreamWebView({
 function DeviceStreamDocumentView({
   ref,
   configuration,
+  socketBase,
   baseUrl,
   background,
   onUnauthorized,
@@ -88,6 +125,7 @@ function DeviceStreamDocumentView({
   onRecoverProcess,
 }: NativeStreamBridge & {
   readonly configuration: string;
+  readonly socketBase: string | null;
   readonly baseUrl: string;
   readonly background: string;
   readonly onRetry: () => void;
@@ -95,6 +133,7 @@ function DeviceStreamDocumentView({
   readonly onRecoverProcess: () => boolean;
 }) {
   const webView = useRef<WebView<object>>(null);
+  const socketBridge = useStreamSocketBridge(webView, socketBase);
   const active = useRef(false);
   const failed = useRef(false);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -108,6 +147,7 @@ function DeviceStreamDocumentView({
   const fail = (message: string) => {
     if (!active.current || failed.current) return;
     failed.current = true;
+    socketBridge.current?.dispose();
     clearBootstrapTimer();
     void onInputConnected(false);
     webView.current?.injectJavaScript("window.T3DeviceStream?.stop(); true;");
@@ -157,6 +197,7 @@ function DeviceStreamDocumentView({
     <View className="flex-1" style={{ backgroundColor: background }}>
       <WebView<object>
         ref={webView}
+        sharedCookiesEnabled
         source={source}
         originWhitelist={["*"]}
         scrollEnabled={false}
@@ -175,6 +216,7 @@ function DeviceStreamDocumentView({
         }
         onMessage={(event) => {
           if (!active.current || failed.current) return;
+          if (socketBridge.current?.receive(event.nativeEvent.data)) return;
           const message = deviceStreamMessage(event.nativeEvent.data);
           if (message?.type === "unauthorized") void onUnauthorized();
           else if (message?.type === "input") void onInputConnected(message.connected);

@@ -12,6 +12,8 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { useHardwareBack } from "../../lib/backHandler";
 import { isPdfPreviewUri } from "../../lib/pdfPreview";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
+import { useEnvironmentDocumentSource } from "../../native/useEnvironmentMediaSource";
+import { Button } from "../../components/ui/Button";
 
 export function WorkspaceFileWebPreview(props: { readonly uri: string | null }) {
   if (props.uri === null) {
@@ -28,6 +30,7 @@ function DocumentWebPreview(props: { readonly uri: string }) {
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [linkedPdf, setLinkedPdf] = useState<string | null>(null);
+  const document = useEnvironmentDocumentSource(isPdfPreviewUri(props.uri) ? null : props.uri);
 
   useHardwareBack(linkedPdf !== null, () => {
     setLinkedPdf(null);
@@ -42,6 +45,17 @@ function DocumentWebPreview(props: { readonly uri: string }) {
     );
   }
 
+  if (document.failed)
+    return (
+      <View className="flex-1 items-center justify-center gap-4 bg-card">
+        <Text>The document could not be loaded. Reconnect or download it to view.</Text>
+        <Button label="Try again" onPress={document.retry} />
+      </View>
+    );
+  if (document.source === null)
+    return <FilePreviewLoading message="Preparing preview..." background="card" />;
+
+  const source = document.source;
   return (
     <View className="relative flex-1 bg-card">
       {linkedPdf ? (
@@ -58,7 +72,8 @@ function DocumentWebPreview(props: { readonly uri: string }) {
       ) : null}
       <View className="flex-1" style={linkedPdf ? { display: "none" } : undefined}>
         <WebView
-          source={{ uri: props.uri }}
+          source={source}
+          sharedCookiesEnabled
           // react-native-webview defaults to "never", which starts the page under the header.
           contentInsetAdjustmentBehavior="automatic"
           originWhitelist={["*"]}
@@ -66,7 +81,10 @@ function DocumentWebPreview(props: { readonly uri: string }) {
           allowsFullscreenVideo
           setSupportMultipleWindows={false}
           onShouldStartLoadWithRequest={(request) => {
-            if (request.isTopFrame !== false && isPdfPreviewUri(request.url)) {
+            if (
+              (request.isTopFrame !== false || "html" in source) &&
+              isPdfPreviewUri(request.url)
+            ) {
               setLinkedPdf(request.url);
               return false;
             }

@@ -1,6 +1,6 @@
 import { Button } from "../../components/ui/Button";
 import type { ChatAttachment, EnvironmentId } from "@t3tools/contracts";
-import { Image } from "expo-image";
+import { EnvironmentImage as Image } from "../../components/EnvironmentImage";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";

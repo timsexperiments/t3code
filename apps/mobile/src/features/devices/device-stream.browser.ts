@@ -1,3 +1,5 @@
+import { createDeviceStreamFetch } from "./device-stream-fetch";
+import { createStreamSocketTransport } from "../connection/streamSocketBridge.browser";
 import {
   createDeviceStreamClient,
   type DeviceScreenSize,
@@ -12,6 +14,7 @@ declare global {
 }
 
 let activeClient: ReturnType<typeof createDeviceStreamClient> | null = null;
+let nativeSocketTransport: ReturnType<typeof createStreamSocketTransport> | undefined;
 
 export function stop() {
   activeClient?.stop();
@@ -28,6 +31,9 @@ export function start(configuration: DeviceStreamConfiguration) {
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
   const post = (message: object) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
   const { colors, platform } = configuration;
+  const connectSocket = configuration.nativeSocket
+    ? (nativeSocketTransport ??= createStreamSocketTransport())
+    : undefined;
   Object.assign(document.documentElement.style, { height: "100%", overflow: "hidden" });
   Object.assign(document.body.style, {
     margin: "0",
@@ -150,6 +156,12 @@ export function start(configuration: DeviceStreamConfiguration) {
         inputStatus.style.display = streaming && !connected ? "block" : "none";
         post({ type: "input", connected });
       },
+    },
+    {
+      ...(connectSocket ? { connectSocket } : {}),
+      ...(configuration.headers
+        ? { fetch: createDeviceStreamFetch(configuration.access.httpBase, configuration.headers) }
+        : {}),
     },
   );
   activeClient = client;

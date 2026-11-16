@@ -1,3 +1,4 @@
+import { ProxySignInRequiredError } from "./proxyAuthErrors";
 import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -54,7 +55,8 @@ export async function checkBrowserSession(input: {
     } catch {
       return { kind: "unavailable", message: "This address did not return a T3 Code environment." };
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ProxySignInRequiredError) return { kind: "sign-in-required" };
     return {
       kind: "unavailable",
       message: "Could not reach the environment. Check your connection and the host address.",

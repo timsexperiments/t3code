@@ -127,3 +127,58 @@ diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/s
 +      Function("pause") { player: AudioPlayer, /* deactivateSession - iOS only */ _: Boolean? ->
          runOnMain {
            player.isPaused = false
+
+diff --git a/android/build.gradle b/android/build.gradle
+index 88e464d2030f4b3a929a5b4c80521bdaecebd966..2085c72ddabdcf25624a4bf339e47bd58cd8e9c7 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -23,6 +23,7 @@ repositories {
+ }
+
+ dependencies {
++  implementation 'com.facebook.react:react-android'
+   implementation 'androidx.appcompat:appcompat:1.7.1'
+   implementation 'androidx.core:core-ktx:1.15.0'
+
+diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/src/main/java/expo/modules/audio/AudioModule.kt
+index 6c81fce3dd518d3b82e3280940a001c7be84dd0a..77aae0d47cde18cd594b87700748ca3790bf2722 100644
+--- a/android/src/main/java/expo/modules/audio/AudioModule.kt
++++ b/android/src/main/java/expo/modules/audio/AudioModule.kt
+@@ -41,6 +41,8 @@ import kotlinx.coroutines.GlobalScope
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.runBlocking
+ import okhttp3.OkHttpClient
++import okhttp3.JavaNetCookieJar
++import com.facebook.react.modules.network.ForwardingCookieHandler
+ import java.io.File
+ import java.util.UUID
+ import java.util.concurrent.ConcurrentHashMap
+@@ -50,7 +52,9 @@ class AudioModule : Module() {
+   private lateinit var audioManager: AudioManager
+   private val context: Context
+     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+-  private val httpClient = OkHttpClient()
++  private val httpClient = OkHttpClient.Builder()
++    .cookieJar(JavaNetCookieJar(ForwardingCookieHandler()))
++    .build()
+
+   private val players = ConcurrentHashMap<String, AudioPlayer>()
+   private val recorders = ConcurrentHashMap<String, AudioRecorder>()
+diff --git a/ios/AudioUtils.swift b/ios/AudioUtils.swift
+index 41f63da33bd9acf0926944605fc9dfcc4721dd88..184c0f44b3a9306ac97f22121af3bc0124ee1306 100644
+--- a/ios/AudioUtils.swift
++++ b/ios/AudioUtils.swift
+@@ -86,9 +86,11 @@ struct AudioUtils {
+       url
+     }
+
+-    var options: [String: Any]?
++    var options: [String: Any] = [
++      AVURLAssetHTTPCookiesKey: HTTPCookieStorage.shared.cookies(for: finalUrl) ?? []
++    ]
+     if let headers = source.headers {
+-      options = ["AVURLAssetHTTPHeaderFieldsKey": headers]
++      options["AVURLAssetHTTPHeaderFieldsKey"] = headers
+     }
+
+     let asset = AVURLAsset(url: finalUrl, options: options)

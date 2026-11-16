@@ -1,6 +1,10 @@
 // Loopback-only hubs expose shell execution or unauthenticated actions.
 // Proxy with environment read scope for streams and operate scope for input and tuning.
-import { AuthOrchestrationReadScope, AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import {
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  DEVICE_MJPEG_STREAM_MEDIA_TYPE,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -134,10 +138,15 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
 ) {
   const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
   const method = request.method;
+  const rawMjpeg =
+    request.headers.accept
+      ?.split(",")
+      .some((value) => value.trim() === DEVICE_MJPEG_STREAM_MEDIA_TYPE) === true;
   const upstreamRequest = HttpClientRequest.make(method)(upstreamUrl).pipe(
     HttpClientRequest.setHeaders({
       ...forwardHeaders(request, new URL(upstreamUrl).origin),
       ...extraHeaders,
+      ...(rawMjpeg ? { accept: "multipart/x-mixed-replace" } : {}),
     }),
     method === "GET" || method === "HEAD"
       ? (self) => self
@@ -163,9 +172,17 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
   }
   // Long-lived MJPEG and AVCC responses must not be buffered by compression.
   headers["cache-control"] = "no-store, no-transform";
-  const body = headers["content-type"]?.startsWith("multipart/x-mixed-replace")
-    ? repeatStillFrame(response.stream)
-    : response.stream;
+  const contentType = headers["content-type"];
+  const mjpeg = contentType?.startsWith("multipart/x-mixed-replace");
+  if (contentType && mjpeg && rawMjpeg) {
+    // WebKit's fetch rejects native multipart image responses. Opted-in viewers parse
+    // the same byte stream themselves; ordinary <img> clients keep their original MIME.
+    headers["content-type"] = contentType.replace(
+      "multipart/x-mixed-replace",
+      DEVICE_MJPEG_STREAM_MEDIA_TYPE,
+    );
+  }
+  const body = mjpeg ? repeatStillFrame(response.stream) : response.stream;
   return HttpServerResponse.stream(body, {
     status: response.status,
     headers,

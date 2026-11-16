@@ -74,6 +74,7 @@ function PairingForm({
   const [hostInput, setHostInput] = useState(initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [offerEmbeddedSignIn, setOfferEmbeddedSignIn] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
   const [ownAttempt, setOwnAttempt] = useState(false);
@@ -153,7 +154,7 @@ function PairingForm({
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (embedded = false) => {
     const pairingUrl = buildPairingUrl(hostInput, codeInput);
     setOwnAttempt(true);
     setSubmitError(null);
@@ -163,8 +164,10 @@ function PairingForm({
     try {
       const result = await browserSession.ensureSession(
         buildPairingUrl(hostInput, codeInput || "probe"),
+        embedded,
       );
       if (result === "cancelled") {
+        setOfferEmbeddedSignIn(true);
         setIsSubmitting(false);
         return;
       }
@@ -272,6 +275,14 @@ function PairingForm({
             </Text>
           </View>
 
+          {offerEmbeddedSignIn ? (
+            <ListRow
+              label="Use in-app sign-in"
+              icon="globe"
+              disabled={isSubmitting}
+              onPress={() => void handleSubmit(true)}
+            />
+          ) : null}
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>
       </ScrollView>

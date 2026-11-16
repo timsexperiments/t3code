@@ -4,6 +4,8 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 
+export { DEVICE_MJPEG_STREAM_MEDIA_TYPE } from "./deviceStream.ts";
+
 export const DevicePlatform = Schema.Literals(["ios", "android"]);
 export type DevicePlatform = typeof DevicePlatform.Type;
 

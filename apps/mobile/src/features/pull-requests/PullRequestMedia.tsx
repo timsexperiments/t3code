@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { videoMimeType } from "@t3tools/shared/video";
 import { Pressable, View } from "react-native";
-import { Image } from "expo-image";
+import { EnvironmentImage as Image } from "../../components/EnvironmentImage";
 import { AppText } from "../../components/ui/AppText";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { assetImageCacheKey } from "../../lib/assetImageSource";
