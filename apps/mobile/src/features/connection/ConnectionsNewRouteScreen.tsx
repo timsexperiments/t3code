@@ -240,6 +240,7 @@ function PairingForm({
             >
               <PairingInputRow
                 label="Address"
+                showUnfocusedValue
                 keyboardType="url"
                 placeholder="192.168.1.100:3773"
                 value={hostInput}
@@ -404,10 +405,14 @@ function T3ConnectSection() {
 
 function PairingInputRow({
   label,
+  showUnfocusedValue = false,
   ...inputProps
-}: Omit<AppTextInputProps, "accessibilityLabel" | "className"> & {
+}: Omit<AppTextInputProps, "accessibilityLabel" | "className" | "onFocus" | "onBlur"> & {
   readonly label: string;
+  readonly showUnfocusedValue?: boolean;
 }) {
+  const [focused, setFocused] = useState(false);
+  const showPreview = showUnfocusedValue && !focused && Boolean(inputProps.value);
   return (
     <View collapsable={false} className="h-13 flex-row items-center gap-3 px-4">
       <Text
@@ -417,13 +422,32 @@ function PairingInputRow({
       >
         {label}
       </Text>
-      <AppTextInput
-        {...inputProps}
-        accessibilityLabel={label}
-        autoCapitalize="none"
-        autoCorrect={false}
-        className="min-h-0 flex-1 rounded-none border-0 bg-transparent p-0 text-base leading-[23px]"
-      />
+      <View className="min-w-0 flex-1 justify-center">
+        <AppTextInput
+          {...inputProps}
+          accessibilityLabel={label}
+          autoCapitalize="none"
+          autoCorrect={false}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          className={cn(
+            "min-h-0 rounded-none border-0 bg-transparent p-0 text-base leading-[23px]",
+            showPreview && "text-transparent",
+          )}
+        />
+        {showPreview ? (
+          <View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            className="absolute inset-0 justify-center"
+          >
+            <Text className="text-base leading-[23px]" numberOfLines={1} ellipsizeMode="middle">
+              {inputProps.value}
+            </Text>
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }

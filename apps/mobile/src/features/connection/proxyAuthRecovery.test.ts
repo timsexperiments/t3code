@@ -1,30 +1,32 @@
 import { expect, it, vi } from "vite-plus/test";
 import { registerProxyAuthRecovery, withProxyAuthRecovery } from "./proxyAuthRecovery";
-import { ProxySignInRequiredError } from "./proxyAuthErrors";
 
 const url = "https://host.example.test/.well-known/t3/environment";
 const login = () => new Response("Sign in", { headers: { "content-type": "text/html" } });
 
-it("coalesces expired-cookie reconnects and retries both after sign-in", async () => {
+it("returns a gateway challenge promptly and opens one sign-in while it is pending", async () => {
   const completion = Promise.withResolvers<"ready">();
   const recover = vi.fn(() => completion.promise);
   const unregister = registerProxyAuthRecovery(recover);
-  const fetch = vi
-    .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(login())
-    .mockResolvedValueOnce(login())
-    .mockImplementation(async () => Response.json({ environmentId: "host" }));
-  const request = withProxyAuthRecovery(fetch);
+  const connect = vi.fn<typeof fetch>().mockImplementation(
+    async () =>
+      new Response(null, {
+        status: 302,
+        headers: {
+          "www-authenticate":
+            'Cloudflare-Access resource_metadata="https://host.example.test/resource"',
+        },
+      }),
+  );
+  const request = withProxyAuthRecovery(vi.fn<typeof fetch>(), connect);
+  const ticket = "https://host.example.test/api/auth/websocket-ticket/rpc";
   try {
-    const first = request(url);
-    const second = request(url);
-    await Promise.resolve();
-    expect(recover).toHaveBeenCalledTimes(1);
-    completion.resolve("ready");
-    expect((await first).headers.get("content-type")).toContain("application/json");
-    expect((await second).headers.get("content-type")).toContain("application/json");
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect((await request(url)).status).toBe(302);
+    expect((await request(ticket, { method: "POST" })).status).toBe(302);
+    expect(recover).toHaveBeenCalledExactlyOnceWith("https://host.example.test");
+    expect(connect).toHaveBeenLastCalledWith(ticket, { method: "POST", redirect: "manual" });
   } finally {
+    completion.resolve("ready");
     unregister();
   }
 });
@@ -47,21 +49,17 @@ it("does not reopen cancelled sign-in on every retry, but rearms after a healthy
   }
 });
 
-it("defers background recovery and handles expired native tokens on the next foreground retry", async () => {
+it("defers recovery while inactive and can prompt again on a foreground retry", async () => {
   const recover = vi
     .fn<() => Promise<"deferred" | "ready">>()
     .mockResolvedValueOnce("deferred")
     .mockResolvedValue("ready");
   const unregister = registerProxyAuthRecovery(recover);
-  const fetch = vi
-    .fn<typeof globalThis.fetch>()
-    .mockRejectedValueOnce(new ProxySignInRequiredError())
-    .mockRejectedValueOnce(new ProxySignInRequiredError())
-    .mockResolvedValue(Response.json({}));
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => login());
   const request = withProxyAuthRecovery(fetch);
   try {
-    await expect(request(url)).rejects.toBeInstanceOf(ProxySignInRequiredError);
-    expect((await request(url)).ok).toBe(true);
+    await request(url);
+    await request(url);
     expect(recover).toHaveBeenCalledTimes(2);
   } finally {
     unregister();

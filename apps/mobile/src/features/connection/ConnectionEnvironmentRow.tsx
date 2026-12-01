@@ -260,6 +260,7 @@ export function ConnectionEnvironmentRow(props: {
           {!props.environment.isRelayManaged ? (
             <EnvironmentBrowserSignIn
               address={props.environment.displayUrl}
+              connectionFailed={hasConnectionFailure}
               onSignedIn={() => {
                 if (props.environment.isEnabled) {
                   props.onReconnect(props.environment.environmentId);

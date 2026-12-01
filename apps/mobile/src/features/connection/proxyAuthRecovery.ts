@@ -1,4 +1,4 @@
-import { ProxySignInRequiredError } from "./proxyAuthErrors";
+import { browserSessionOrigin, isGatewaySignInResponse } from "./browserSession";
 
 type RecoveryResult = "ready" | "cancelled" | "deferred";
 let recover: ((origin: string) => Promise<RecoveryResult>) | undefined;
@@ -10,57 +10,61 @@ export function registerProxyAuthRecovery(handler: NonNullable<typeof recover>) 
   };
 }
 
-/** Only connection discovery opens UI. Media and sign-in verification never do. */
-export function withProxyAuthRecovery(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
-  const attempted = new Set<string>();
-  const pending = new Map<string, Promise<RecoveryResult>>();
+function isConnectionRequest(path: string): boolean {
+  return (
+    path === "/.well-known/t3/environment" ||
+    path === "/api/auth/session" ||
+    path === "/oauth/token" ||
+    path === "/api/auth/websocket-ticket" ||
+    path.startsWith("/api/auth/websocket-ticket/")
+  );
+}
+
+export function withProxyAuthRecovery(
+  fetch: typeof globalThis.fetch,
+  fetchConnection: typeof globalThis.fetch = fetch,
+): typeof globalThis.fetch {
+  const attempted = new Map<string, string>();
+  const pending = new Set<string>();
+
   return async (resource, init) => {
-    const url = new URL(
+    const address =
       typeof resource === "string"
         ? resource
         : resource instanceof URL
           ? resource.href
-          : resource.url,
-    );
-    if (
-      url.protocol !== "https:" ||
-      url.pathname !== "/.well-known/t3/environment" ||
-      init?.credentials === "omit"
-    )
-      return fetch(resource, init);
-    let response: Response | undefined;
-    let failure: unknown;
-    try {
-      response = await fetch(resource, init);
-    } catch (error) {
-      if (!(error instanceof ProxySignInRequiredError)) throw error;
-      failure = error;
-    }
-    const html = response?.headers.get("content-type")?.split(";", 1)[0]?.trim();
-    const needsSignIn =
-      failure instanceof ProxySignInRequiredError ||
-      (response !== undefined &&
-        (response.ok || response.status === 401 || response.status === 403) &&
-        (html === "text/html" || html === "application/xhtml+xml"));
-    if (!needsSignIn) {
-      if (response?.ok) attempted.delete(url.origin);
-    } else if (recover && !init?.signal?.aborted) {
-      let recovery = pending.get(url.origin);
-      if (!recovery && !attempted.has(url.origin)) {
-        attempted.add(url.origin);
-        recovery = recover(url.origin).finally(() => pending.delete(url.origin));
-        pending.set(url.origin, recovery);
+          : resource.url;
+    const origin = browserSessionOrigin(address);
+    const credentials =
+      init?.credentials ?? (resource instanceof Request ? resource.credentials : undefined);
+    if (!origin || credentials === "omit") return fetch(resource, init);
+    const { pathname } = new URL(address);
+    if (!isConnectionRequest(pathname)) return fetch(resource, init);
+
+    const response = await fetchConnection(resource, { ...init, redirect: "manual" });
+    if (!isGatewaySignInResponse(response)) {
+      if (response.ok && !pending.has(origin) && attempted.get(origin) === pathname) {
+        attempted.delete(origin);
       }
-      if (recovery) {
-        const result = await recovery;
-        if (result === "deferred") attempted.delete(url.origin);
-        if (result === "ready" && !init?.signal?.aborted) {
-          attempted.delete(url.origin);
-          return fetch(resource, init);
-        }
-      }
+      return response;
     }
-    if (response) return response;
-    throw failure;
+
+    const handler = recover;
+    if (handler && !init?.signal?.aborted && !attempted.has(origin) && !pending.has(origin)) {
+      attempted.set(origin, pathname);
+      pending.add(origin);
+      // The HTTP deadline cannot cover interactive sign-in. Recovery starts a fresh connection.
+      void handler(origin).then(
+        (result) => {
+          pending.delete(origin);
+          if (result === "deferred") attempted.delete(origin);
+        },
+        () => {
+          pending.delete(origin);
+          attempted.delete(origin);
+        },
+      );
+    }
+    return response;
   };
 }

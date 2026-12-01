@@ -11,6 +11,7 @@ import {
 import { AppState, Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { requireNativeModule } from "expo";
+import { fetch as nativeFetch } from "expo/fetch";
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Sheet";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
@@ -50,7 +51,7 @@ async function check(
       origin,
       credentials,
       synchronizeCookies: (url) => session.updateBrowserSession(url, false),
-      fetch,
+      fetch: nativeFetch,
       signal: controller.signal,
     });
   } finally {
@@ -65,7 +66,10 @@ interface PendingSignIn {
   readonly resolve: Array<(result: SignInResult) => void>;
 }
 
-export function EnvironmentBrowserSessionProvider(props: { readonly children: ReactNode }) {
+export function EnvironmentBrowserSessionProvider(props: {
+  readonly children: ReactNode;
+  readonly onRecovered?: (origin: string) => void;
+}) {
   const [request, setRequest] = useState<PendingSignIn | null>(null);
   const pending = useRef<PendingSignIn | null>(null);
   const nextId = useRef(0);
@@ -116,7 +120,9 @@ export function EnvironmentBrowserSessionProvider(props: { readonly children: Re
       (pending.current && pending.current.origin !== origin)
     )
       return "deferred" as const;
-    return signIn(origin);
+    const result = await signIn(origin);
+    if (result === "ready" && mounted.current) props.onRecovered?.(origin);
+    return result;
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- connection discovery requests foreground sign-in after cookie expiry
@@ -231,6 +237,7 @@ function BrowserSignInSheet(props: {
 
 export function EnvironmentBrowserSignIn(props: {
   readonly address: string;
+  readonly connectionFailed?: boolean;
   readonly onSignedIn?: () => void;
   readonly onSignedOut?: () => void;
 }) {
@@ -252,7 +259,7 @@ export function EnvironmentBrowserSignIn(props: {
     return () => controller.abort();
   }, [origin, known]);
 
-  if (origin === null || !supported || !known) return null;
+  if (origin === null || !supported || (!known && !props.connectionFailed)) return null;
 
   const clearSession = async () => {
     setBusy(true);
@@ -275,6 +282,12 @@ export function EnvironmentBrowserSignIn(props: {
       setBusy(false);
     }
   };
+
+  if (!known) {
+    return (
+      <Button label="Sign in to environment" loading={busy} onPress={() => void openSignIn()} />
+    );
+  }
 
   return (
     <Menu

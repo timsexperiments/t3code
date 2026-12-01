@@ -48,6 +48,10 @@ import {
   useAppearancePreferences,
 } from "./features/settings/appearance/AppearancePreferencesProvider";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
+import { environmentCatalog } from "./connection/catalog";
+import { browserSessionOrigin } from "./features/connection/browserSession";
+import { useAtomCommand } from "./state/use-atom-command";
+import { workspaceConnections } from "./state/workspace";
 import { appAtomRegistry } from "./state/atom-registry";
 import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
@@ -231,6 +235,18 @@ export default function App() {
 function AppContent() {
   const { themeAppearance } = useAppearancePreferences();
   const navigationTheme = useMobileNavigationTheme();
+  const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, "environment retry");
+  const reconnectAfterSignIn = (origin: string) => {
+    for (const environment of appAtomRegistry.get(workspaceConnections.environmentsAtom)) {
+      if (
+        environment.isEnabled &&
+        !environment.isRelayManaged &&
+        browserSessionOrigin(environment.displayUrl) === origin
+      ) {
+        void retryEnvironment(environment.environmentId);
+      }
+    }
+  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- matches the Android navigation bar to the app theme, as StatusBar does for the status bar
   useEffect(() => {
@@ -251,7 +267,7 @@ function AppContent() {
             {/* native-stack needs the theme's dark flag to select dark native headers. */}
             <GlobalVoiceInputControl>
               <NativeLayoutMetricsProvider>
-                <EnvironmentBrowserSessionProvider>
+                <EnvironmentBrowserSessionProvider onRecovered={reconnectAfterSignIn}>
                   <Navigation
                     ref={attachRootNavigation}
                     linking={appLinking}

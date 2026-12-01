@@ -9,6 +9,7 @@ const { Children, harness } = vi.hoisted(() => ({
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
     connectPress: vi.fn(),
+    pairingUrl: "",
   },
 }));
 
@@ -47,7 +48,20 @@ vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
-  AppTextInput: () => null,
+  AppTextInput: (props: {
+    accessibilityLabel: string;
+    value?: string;
+    onFocus?: () => void;
+    onBlur?: () => void;
+  }) => (
+    <input
+      aria-label={props.accessibilityLabel}
+      value={props.value}
+      readOnly
+      onFocus={props.onFocus}
+      onBlur={props.onBlur}
+    />
+  ),
 }));
 vi.mock("../../components/ui/FrostedCutout", () => ({ FrostedCutout: () => null }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
@@ -80,7 +94,7 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
     harness.pendingConnectionError = message;
   },
   useRemoteConnections: () => ({
-    connectionPairingUrl: "",
+    connectionPairingUrl: harness.pairingUrl,
     connectedEnvironments: [],
     pairingConnectionError: harness.pendingConnectionError,
     onChangeConnectionPairingUrl: vi.fn(),
@@ -106,4 +120,32 @@ it("does not show another feature's error as a pairing failure", () => {
   act(() => root.unmount());
   // Leaving the form must not wipe an error that belongs to another screen.
   expect(harness.pendingConnectionError).toBe("Could not send the message.");
+});
+
+it("keeps the full address visible after focus leaves the input", () => {
+  const address = "https://t3code.example.test:3773";
+  harness.pairingUrl = address;
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    act(() =>
+      root.render(<ConnectionsNewRouteScreen route={{ params: { pairingUrl: address } }} />),
+    );
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Address"]');
+    if (!input) throw new Error("Missing Address input");
+    expect(container.textContent).toContain(address);
+    act(() => input.focus());
+    expect(input.value).toBe(address);
+    expect(container.textContent).not.toContain(address);
+    act(() => input.blur());
+    expect(container.textContent).toContain(address);
+    expect(input.value).toBe(address);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    harness.pairingUrl = "";
+    vi.unstubAllGlobals();
+  }
 });

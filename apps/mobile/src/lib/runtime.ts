@@ -1,4 +1,5 @@
 import { withProxyAuthRecovery } from "../features/connection/proxyAuthRecovery";
+import { fetch as nativeFetch } from "expo/fetch";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -20,7 +21,7 @@ function configuredRelayUrl(): string {
   return resolveCloudPublicConfig().relay.url ?? "http://relay.invalid";
 }
 
-const layerHttpClient = layerRemoteHttpClient(withProxyAuthRecovery(fetch));
+const layerHttpClient = layerRemoteHttpClient(withProxyAuthRecovery(fetch, nativeFetch));
 
 type RuntimeLayerSource =
   | ReturnType<typeof ManagedRelayLayer.layer>

@@ -4,7 +4,11 @@ import { expect, it, vi } from "vite-plus/test";
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  AppState: { currentState: "active" },
   View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("expo/fetch", () => ({
+  fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
 vi.mock("expo", () => ({ requireNativeModule: () => ({ updateBrowserSession: async () => {} }) }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn(), confirm: vi.fn() }));
@@ -53,7 +57,7 @@ import {
   useEnvironmentBrowserSession,
 } from "./EnvironmentBrowserSignIn";
 
-function Harness(props: { expandedAddress?: string }) {
+function Harness(props: { expandedAddress?: string; connectionFailed?: boolean }) {
   const [inspect, setInspect] = useState(false);
   const { ensureSession } = useEnvironmentBrowserSession();
   const [result, setResult] = useState("not connected");
@@ -69,7 +73,10 @@ function Harness(props: { expandedAddress?: string }) {
       <output>{result}</output>
       <button onClick={() => setInspect(true)}>Inspect environment</button>
       {props.expandedAddress || inspect ? (
-        <EnvironmentBrowserSignIn address={props.expandedAddress ?? "https://host.example.test"} />
+        <EnvironmentBrowserSignIn
+          address={props.expandedAddress ?? "https://host.example.test"}
+          connectionFailed={props.connectionFailed ?? false}
+        />
       ) : null}
     </>
   );
@@ -83,14 +90,20 @@ function button(container: HTMLElement, text: string) {
   return found;
 }
 
-function setup(expandedAddress?: string) {
+function setup(
+  options: {
+    expandedAddress?: string;
+    connectionFailed?: boolean;
+    onRecovered?: (origin: string) => void;
+  } = {},
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
   act(() =>
     root.render(
-      <EnvironmentBrowserSessionProvider>
-        <Harness expandedAddress={expandedAddress} />
+      <EnvironmentBrowserSessionProvider onRecovered={options.onRecovered}>
+        <Harness {...options} />
       </EnvironmentBrowserSessionProvider>,
     ),
   );
@@ -190,7 +203,7 @@ it.each([
     const response = Promise.withResolvers<Response>();
     const fetch = vi.fn<typeof globalThis.fetch>().mockReturnValue(response.promise);
     vi.stubGlobal("fetch", fetch);
-    using screen = setup("https://host.example.test");
+    using screen = setup({ expandedAddress: "https://host.example.test" });
     await act(async () =>
       response.resolve(new Response(body, { headers: { "content-type": contentType } })),
     );
@@ -205,3 +218,42 @@ it.each([
     expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
   },
 );
+
+it("opens manual sign-in for a failed HTTPS environment when gateway detection is inconclusive", async () => {
+  const detection = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockReturnValue(detection.promise));
+  using screen = setup({
+    expandedAddress: "https://host.example.test",
+    connectionFailed: true,
+  });
+  await act(async () => button(screen.container, "Sign in to environment").click());
+  expect(screen.container.querySelector('[role="dialog"]')).not.toBeNull();
+  await act(async () => detection.reject(new TypeError("Offline")));
+});
+
+it("requests a fresh connection after foreground sign-in finishes", async () => {
+  const { withProxyAuthRecovery } = await import("./proxyAuthRecovery");
+  const onRecovered = vi.fn();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { "www-authenticate": "Cloudflare-Access" },
+      }),
+    )
+    .mockResolvedValue(Response.json(descriptor));
+  vi.stubGlobal("fetch", fetch);
+  using screen = setup({ onRecovered });
+  await act(async () => {
+    const response = await withProxyAuthRecovery(fetch)(
+      "https://host.example.test/api/auth/websocket-ticket",
+      { method: "POST" },
+    );
+    expect(response.status).toBe(302);
+  });
+  expect(onRecovered).not.toHaveBeenCalled();
+  await act(async () => button(screen.container, "Finish website sign-in").click());
+  expect(onRecovered).toHaveBeenCalledExactlyOnceWith("https://host.example.test");
+  expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
+});

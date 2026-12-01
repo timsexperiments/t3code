@@ -17,6 +17,18 @@ export function browserSessionOrigin(address: string): string | null {
   }
 }
 
+export function isGatewaySignInResponse(response: Response): boolean {
+  const challenge = response.headers.get("www-authenticate");
+  if (challenge && /^Cloudflare-Access(?:\s|$)/i.test(challenge)) {
+    return response.status >= 300 && response.status < 500;
+  }
+  const type = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  return (
+    (response.ok || response.status === 401 || response.status === 403) &&
+    (type === "text/html" || type === "application/xhtml+xml")
+  );
+}
+
 export async function checkBrowserSession(input: {
   readonly origin: string;
   readonly synchronizeCookies: (origin: string) => Promise<void>;
@@ -29,14 +41,10 @@ export async function checkBrowserSession(input: {
     const response = await input.fetch(`${input.origin}/.well-known/t3/environment`, {
       credentials: input.credentials ?? "include",
       cache: "no-store",
-      redirect: "follow",
+      redirect: "manual",
       signal: input.signal,
     });
-    const contentType = response.headers.get("content-type")?.split(";", 1)[0]?.trim();
-    if (
-      (response.ok || response.status === 401 || response.status === 403) &&
-      (contentType === "text/html" || contentType === "application/xhtml+xml")
-    ) {
+    if (isGatewaySignInResponse(response)) {
       return { kind: "sign-in-required" };
     }
     if (!response.ok) {
