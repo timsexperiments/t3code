@@ -4,12 +4,9 @@ import { TextInput, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import type { ComposerEditorSelection } from "../../../components/ComposerEditor";
 import {
-  ComposerDictationCancelAction,
   ComposerDictationError,
-  ComposerDictationPrimaryAction,
+  ComposerDictationRow,
   ComposerDictationStartAction,
-  ComposerDictationStatus,
-  ComposerDictationToolbar,
   useDictationAccessibilityFocus,
 } from "../../voice-input/ComposerDictationControl";
 import type { useVoiceInputController } from "../../voice-input/useVoiceInputController";
@@ -29,12 +26,7 @@ export function ScheduledTaskPromptField(props: {
   const presentation = resolveVoiceComposerPresentation(voice.state, voice.elapsedSeconds, m);
   const showsDictation = presentation.statusKind === "active";
   const showsIdleTrigger = voice.isAvailable && !showsDictation;
-  const {
-    startRef: dictationStartRef,
-    finishRef: dictationFinishRef,
-    focusStart,
-    focusFinish,
-  } = useDictationAccessibilityFocus();
+  const focus = useDictationAccessibilityFocus();
 
   return (
     <View className="gap-2 border-t border-border-subtle px-4 py-3">
@@ -58,7 +50,7 @@ export function ScheduledTaskPromptField(props: {
         />
         {showsIdleTrigger ? (
           <ComposerDictationStartAction
-            ref={dictationStartRef}
+            ref={focus.startRef}
             state={voice.state}
             isAvailable={voice.isAvailable}
             disabled={props.disabled}
@@ -72,27 +64,12 @@ export function ScheduledTaskPromptField(props: {
         onDismiss={voice.cancel}
       />
       {showsDictation ? (
-        <ComposerDictationToolbar showsDictation onShown={focusFinish} onHidden={focusStart}>
-          <View className="h-11 flex-row items-center">
-            <ComposerDictationCancelAction presentation={presentation} onCancel={voice.cancel} />
-            <ComposerDictationStatus
-              audioLevels={voice.audioLevels}
-              elapsedSeconds={voice.elapsedSeconds}
-              phase={voice.state.phase}
-              presentation={presentation}
-            />
-            <ComposerDictationPrimaryAction
-              ref={dictationFinishRef}
-              state={voice.state}
-              presentation={presentation}
-              isAvailable={voice.isAvailable}
-              disabled={props.disabled}
-              onStart={voice.start}
-              onConfirm={voice.stop}
-              onCancel={voice.cancel}
-            />
-          </View>
-        </ComposerDictationToolbar>
+        <ComposerDictationRow
+          voice={voice}
+          presentation={presentation}
+          focus={focus}
+          disabled={props.disabled}
+        />
       ) : null}
     </View>
   );

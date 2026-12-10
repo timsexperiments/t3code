@@ -10,7 +10,10 @@ import { msg, T, useGT, useMessages, plural, part, select } from "gt-react-nativ
 import { useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { Pressable, View } from "react-native";
-import { clearSubmittedReview } from "@t3tools/client-runtime/pull-request-review-drafts";
+import {
+  clearSubmittedReview,
+  pullRequestReviewKey,
+} from "@t3tools/client-runtime/pull-request-review-drafts";
 import { usePullRequestReviewDraft } from "./usePullRequestReviewDraft";
 import { reviewPositionLabel } from "./pullRequestDiffComments";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
@@ -24,6 +27,7 @@ import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff"
 import { usePullRequestPermissions } from "./usePullRequestPermissions";
 import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggestions";
 import { usePullRequestCompletions } from "./usePullRequestCompletions";
+import { PullRequestDictatedField, usePullRequestDictation } from "./PullRequestDictation";
 import { m as resolveMessage } from "../../i18n/messages";
 
 function useActionSubmission(params: PullRequestParams) {
@@ -109,6 +113,13 @@ export function PullRequestReviewSheet({
   const offered = VERDICTS.filter((option) => permissions.verdicts.includes(option.value));
   const verdict = offered.find((option) => option.value === requestedVerdict) ?? offered[0];
   const reviewing = params.mode === "review";
+  const dictation = usePullRequestDictation({
+    ownerKey: `pull-request-${params.mode}:${pullRequestReviewKey(params)}`,
+    label: reviewing ? gt`Submit review` : gt`Add comment`,
+    value: body,
+    onChangeValue: setBody,
+    disabled: !store.ready || submission.busy,
+  });
   const canSubmitComments = !store.draft.comments.length || permissions.canInlineComment;
   // Forgejo requires a summary when requesting changes, even with inline comments.
   const summaryRequired =
@@ -117,6 +128,7 @@ export function PullRequestReviewSheet({
       : false;
   const canSubmit =
     store.ready &&
+    !dictation.voice.blocksSubmission &&
     (!reviewing || (!stale && canSubmitComments)) &&
     (reviewing
       ? verdict !== undefined &&
@@ -198,29 +210,34 @@ export function PullRequestReviewSheet({
         {reviewing ? gt`Summary` : gt({ context: "noun, field label" })`Comment`}
       </Text>
       <PullRequestCompletionSuggestions completions={completions} />
-      <TextInput
-        multiline
-        selection={completions.selection}
-        onSelectionChange={completions.onSelectionChange}
-        onBlur={completions.onBlur}
-        accessibilityLabel={
-          reviewing ? gt`Review summary` : gt({ context: "noun, field label" })`Comment`
-        }
-        placeholder={
-          reviewing
-            ? summaryRequired
-              ? gt`Summary required to request changes…`
-              : gt`Summarize your review…`
-            : gt`Write a comment…`
-        }
-        placeholderTextColorClassName="accent-foreground-muted"
-        editable={store.ready && !submission.busy}
-        value={body}
-        maxLength={65536}
-        onChangeText={setBody}
-        className="min-h-36 rounded-[20px] bg-grouped-card p-4 text-base text-foreground"
-        style={{ textAlignVertical: "top" }}
-      />
+      <PullRequestDictatedField dictation={dictation}>
+        <TextInput
+          multiline
+          selection={completions.selection}
+          onSelectionChange={(event) => {
+            completions.onSelectionChange(event);
+            dictation.onSelectionChange(event);
+          }}
+          onBlur={completions.onBlur}
+          accessibilityLabel={
+            reviewing ? gt`Review summary` : gt({ context: "noun, field label" })`Comment`
+          }
+          placeholder={
+            reviewing
+              ? summaryRequired
+                ? gt`Summary required to request changes…`
+                : gt`Summarize your review…`
+              : gt`Write a comment…`
+          }
+          placeholderTextColorClassName="accent-foreground-muted"
+          editable={store.ready && !submission.busy && !dictation.voice.freezesEditor}
+          value={body}
+          maxLength={65536}
+          onChangeText={setBody}
+          className="min-h-36 rounded-none border-0 bg-transparent p-4 text-base text-foreground"
+          style={{ textAlignVertical: "top" }}
+        />
+      </PullRequestDictatedField>
       {reviewing && store.draft.comments.length ? (
         <View className="gap-2">
           <Text className="text-sm font-t3-medium">
