@@ -4,42 +4,40 @@ import { View, type TextInputSelectionChangeEvent } from "react-native";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import {
-  ComposerDictationCancelAction,
   ComposerDictationError,
-  ComposerDictationPrimaryAction,
+  ComposerDictationRow,
   ComposerDictationStartAction,
-  ComposerDictationStatus,
-  ComposerDictationToolbar,
+  useDictationAccessibilityFocus,
 } from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 
 /**
- * Dictation for a pull request text field, through the same recorder and transcription settings
- * as the thread composer. The field stays read-only while dictating, so the transcript lands at
- * the caret the field last reported, or at the end when it has none.
+ * Dictation for a pull request text field, on the thread composer's voice session. The caller
+ * forwards `onSelectionChange` from its input, makes the input read-only while
+ * `voice.freezesEditor`, and blocks submit while `voice.blocksSubmission`. The draft is read from
+ * `value` as captured when recording starts, which is only correct because the input is frozen.
  */
 export function usePullRequestDictation(input: {
-  /** Names this field to dictation, so a recording started here lands here. */
+  /** Unique per field, so a recording lands where it started. */
   readonly ownerKey: string;
-  /** Shown by the global dictation pill when this field is off screen. */
+  /** Names the field in the global dictation pill. */
   readonly label: string;
   readonly value: string;
   readonly onChangeValue: (value: string) => void;
   readonly disabled: boolean;
 }) {
   const resolveMessage = useMessages();
-  // Kept through blur: tapping the mic must not lose where the user left the caret.
+  // Survives blur, so tapping the mic keeps the caret. Without one, dictation appends.
   const [caret, setCaret] = useState<ComposerEditorSelection | null>(null);
   const length = input.value.length;
-  const selection = caret
-    ? { start: Math.min(caret.start, length), end: Math.min(caret.end, length) }
-    : { start: length, end: length };
   const voice = useVoiceInputController({
     ownerKey: input.ownerKey,
     label: input.label,
     readDraftMessage: () => input.value,
-    selection,
+    selection: caret
+      ? { start: Math.min(caret.start, length), end: Math.min(caret.end, length) }
+      : { start: length, end: length },
     disabled: input.disabled,
     onChangeDraftMessage: input.onChangeValue,
     onChangeSelection: setCaret,
@@ -49,9 +47,11 @@ export function usePullRequestDictation(input: {
     voice.elapsedSeconds,
     resolveMessage,
   );
+  const focus = useDictationAccessibilityFocus();
   return {
     voice,
     presentation,
+    focus,
     disabled: input.disabled,
     dictating: presentation.statusKind === "active",
     error: voice.state.phase === "error" ? voice.state.error : null,
@@ -60,9 +60,9 @@ export function usePullRequestDictation(input: {
   };
 }
 
-export type PullRequestDictation = ReturnType<typeof usePullRequestDictation>;
+type PullRequestDictation = ReturnType<typeof usePullRequestDictation>;
 
-/** A sheet's text field card, with the dictation controls under the text. */
+/** Wraps a sheet's text input in a card with the dictation controls below it. */
 export function PullRequestDictatedField(props: {
   readonly dictation: PullRequestDictation;
   readonly children: ReactNode;
@@ -81,12 +81,13 @@ export function PullRequestDictatedField(props: {
   );
 }
 
-/** The mic button, or while dictating, the cancel / waveform / finish row that fills its parent. */
+/** The mic button, or while dictating, the dictation row filling its parent. */
 export function PullRequestDictationControls(props: { readonly dictation: PullRequestDictation }) {
-  const { voice, presentation, disabled } = props.dictation;
-  if (!props.dictation.dictating) {
+  const { voice, presentation, focus, disabled, dictating } = props.dictation;
+  if (!dictating) {
     return (
       <ComposerDictationStartAction
+        ref={focus.startRef}
         state={voice.state}
         isAvailable={voice.isAvailable}
         disabled={disabled}
@@ -97,26 +98,12 @@ export function PullRequestDictationControls(props: { readonly dictation: PullRe
   }
   return (
     <View className="min-w-0 flex-1">
-      <ComposerDictationToolbar showsDictation>
-        <View className="h-11 flex-row items-center">
-          <ComposerDictationCancelAction presentation={presentation} onCancel={voice.cancel} />
-          <ComposerDictationStatus
-            audioLevels={voice.audioLevels}
-            elapsedSeconds={voice.elapsedSeconds}
-            phase={voice.state.phase}
-            presentation={presentation}
-          />
-          <ComposerDictationPrimaryAction
-            state={voice.state}
-            presentation={presentation}
-            isAvailable={voice.isAvailable}
-            disabled={disabled}
-            onStart={voice.start}
-            onConfirm={voice.stop}
-            onCancel={voice.cancel}
-          />
-        </View>
-      </ComposerDictationToolbar>
+      <ComposerDictationRow
+        voice={voice}
+        presentation={presentation}
+        focus={focus}
+        disabled={disabled}
+      />
     </View>
   );
 }
