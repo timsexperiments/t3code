@@ -17,6 +17,8 @@ import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff"
 import { usePullRequestPermissions } from "./usePullRequestPermissions";
 import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggestions";
 import { usePullRequestCompletions } from "./usePullRequestCompletions";
+import { PullRequestDictatedField, usePullRequestDictation } from "./PullRequestDictation";
+import { pullRequestReviewKey } from "./pullRequestReviewDrafts";
 
 export type InlineCommentParams = PullRequestParams & {
   readonly draftId?: string;
@@ -47,9 +49,19 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
   const stale = detail.data && detail.data.headSha !== params.headSha;
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
+  const dictation = usePullRequestDictation({
+    ownerKey: `pull-request-inline:${pullRequestReviewKey(params)}:${
+      params.draftId ?? `${params.path}:${JSON.stringify(params.position)}`
+    }`,
+    label: "Review comment",
+    value: body,
+    onChangeValue: setBody,
+    disabled: !store.ready || busy,
+  });
   const save = async () => {
     if (
       pending.current ||
+      dictation.voice.blocksSubmission ||
       !store.ready ||
       !body.trim() ||
       detail.isPending ||
@@ -93,6 +105,7 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
           label={busy ? "Saving…" : "Save draft"}
           loading={busy}
           disabled={
+            dictation.voice.blocksSubmission ||
             !store.ready ||
             !body.trim() ||
             detail.isPending ||
@@ -111,22 +124,27 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
         </Text>
       </View>
       <PullRequestCompletionSuggestions completions={completions} />
-      <TextInput
-        multiline
-        selection={completions.selection}
-        onSelectionChange={completions.onSelectionChange}
-        onBlur={completions.onBlur}
-        editable={store.ready && !busy}
-        autoFocus
-        accessibilityLabel="Inline review comment"
-        placeholder="Write feedback on this line…"
-        placeholderTextColorClassName="accent-foreground-muted"
-        maxLength={65536}
-        value={body}
-        onChangeText={setBody}
-        className="min-h-32 rounded-[20px] bg-grouped-card p-4 text-base text-foreground"
-        style={{ textAlignVertical: "top" }}
-      />
+      <PullRequestDictatedField dictation={dictation}>
+        <TextInput
+          multiline
+          selection={completions.selection}
+          onSelectionChange={(event) => {
+            completions.onSelectionChange(event);
+            dictation.onSelectionChange(event);
+          }}
+          onBlur={completions.onBlur}
+          editable={store.ready && !busy && !dictation.voice.freezesEditor}
+          autoFocus
+          accessibilityLabel="Inline review comment"
+          placeholder="Write feedback on this line…"
+          placeholderTextColorClassName="accent-foreground-muted"
+          maxLength={65536}
+          value={body}
+          onChangeText={setBody}
+          className="min-h-32 rounded-none border-0 bg-transparent p-4 text-base text-foreground"
+          style={{ textAlignVertical: "top" }}
+        />
+      </PullRequestDictatedField>
       <Text className="text-xs text-foreground-muted">
         Saved comments are private until you submit your review.
       </Text>

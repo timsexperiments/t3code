@@ -33,6 +33,8 @@ import { usePullRequestPermissions } from "./usePullRequestPermissions";
 import { pullRequestReviewKey } from "./pullRequestReviewDrafts";
 import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggestions";
 import { usePullRequestCompletions } from "./usePullRequestCompletions";
+import { PullRequestDictationControls, usePullRequestDictation } from "./PullRequestDictation";
+import { ComposerDictationError } from "../voice-input/ComposerDictationControl";
 
 export function PullRequestDiscussionScreen({
   route,
@@ -72,6 +74,13 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
   const [extra, setExtra] = useState<readonly PullRequestThreadComment[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>();
   const [busy, setBusy] = useState(false);
+  const dictation = usePullRequestDictation({
+    ownerKey: `pull-request-reply:${pullRequestReviewKey(params)}:${params.discussionId}`,
+    label: "Discussion",
+    value: body,
+    onChangeValue: setBody,
+    disabled: busy,
+  });
   const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -103,7 +112,8 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
   };
   const post = () =>
     operation(async () => {
-      if (!permissions.canReply || !body.trim() || !thread) return undefined;
+      if (!permissions.canReply || !body.trim() || !thread || dictation.voice.blocksSubmission)
+        return undefined;
       const submitted = body;
       const response = await reply({
         ...target,
@@ -284,29 +294,40 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
             <GlassSurface
               chrome="none"
               onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
-              className="flex-row items-end gap-1 p-1"
+              className="p-1"
             >
-              <TextInput
-                accessibilityLabel="Discussion reply"
-                selection={completions.selection}
-                onSelectionChange={completions.onSelectionChange}
-                onBlur={completions.onBlur}
-                multiline
-                maxLength={65536}
-                placeholder="Reply…"
-                placeholderTextColorClassName="accent-foreground-muted"
-                value={body}
-                onChangeText={setBody}
-                editable={!busy}
-                className="max-h-36 min-h-12 min-w-0 flex-1 rounded-[24px] border-0 bg-transparent px-4 py-3 text-base text-foreground"
-              />
-              <View>
-                <Button
-                  label={busy ? "Posting…" : "Reply"}
-                  tone="contrast"
-                  disabled={busy || !body.trim()}
-                  onPress={() => void post()}
+              <ComposerDictationError error={dictation.error} onDismiss={dictation.voice.cancel} />
+              <View className="flex-row items-end gap-1">
+                {/* Hidden, not unmounted, so the native input keeps its state while dictating. */}
+                <TextInput
+                  accessibilityLabel="Discussion reply"
+                  selection={completions.selection}
+                  onSelectionChange={(event) => {
+                    completions.onSelectionChange(event);
+                    dictation.onSelectionChange(event);
+                  }}
+                  onBlur={completions.onBlur}
+                  multiline
+                  maxLength={65536}
+                  placeholder="Reply…"
+                  placeholderTextColorClassName="accent-foreground-muted"
+                  value={body}
+                  onChangeText={setBody}
+                  editable={!busy && !dictation.voice.freezesEditor}
+                  className="max-h-36 min-h-12 min-w-0 flex-1 rounded-[24px] border-0 bg-transparent px-4 py-3 text-base text-foreground"
+                  style={dictation.dictating ? { display: "none" } : undefined}
                 />
+                <PullRequestDictationControls dictation={dictation} />
+                {dictation.dictating ? null : (
+                  <View>
+                    <Button
+                      label={busy ? "Posting…" : "Reply"}
+                      tone="contrast"
+                      disabled={busy || !body.trim() || dictation.voice.blocksSubmission}
+                      onPress={() => void post()}
+                    />
+                  </View>
+                )}
               </View>
             </GlassSurface>
           </View>

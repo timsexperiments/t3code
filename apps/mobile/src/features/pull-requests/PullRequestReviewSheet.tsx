@@ -21,6 +21,8 @@ import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff"
 import { usePullRequestPermissions } from "./usePullRequestPermissions";
 import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggestions";
 import { usePullRequestCompletions } from "./usePullRequestCompletions";
+import { PullRequestDictatedField, usePullRequestDictation } from "./PullRequestDictation";
+import { pullRequestReviewKey } from "./pullRequestReviewDrafts";
 
 function useActionSubmission(params: PullRequestParams) {
   const navigation = useNavigation();
@@ -95,6 +97,13 @@ export function PullRequestReviewSheet({
   const offered = VERDICTS.filter((option) => permissions.verdicts.includes(option.value));
   const verdict = offered.find((option) => option.value === requestedVerdict) ?? offered[0];
   const reviewing = params.mode === "review";
+  const dictation = usePullRequestDictation({
+    ownerKey: `pull-request-${params.mode}:${pullRequestReviewKey(params)}`,
+    label: reviewing ? "Submit review" : "Add comment",
+    value: body,
+    onChangeValue: setBody,
+    disabled: !store.ready || submission.busy,
+  });
   const canSubmitComments = !store.draft.comments.length || permissions.canInlineComment;
   // Forgejo requires a summary when requesting changes, even with inline comments.
   const summaryRequired =
@@ -103,6 +112,7 @@ export function PullRequestReviewSheet({
       : false;
   const canSubmit =
     store.ready &&
+    !dictation.voice.blocksSubmission &&
     (!reviewing || (!stale && canSubmitComments)) &&
     (reviewing
       ? verdict !== undefined &&
@@ -179,27 +189,32 @@ export function PullRequestReviewSheet({
         {reviewing ? "Summary" : "Comment"}
       </Text>
       <PullRequestCompletionSuggestions completions={completions} />
-      <TextInput
-        multiline
-        selection={completions.selection}
-        onSelectionChange={completions.onSelectionChange}
-        onBlur={completions.onBlur}
-        accessibilityLabel={reviewing ? "Review summary" : "Comment"}
-        placeholder={
-          reviewing
-            ? summaryRequired
-              ? "Summary required to request changes…"
-              : "Summarize your review…"
-            : "Write a comment…"
-        }
-        placeholderTextColorClassName="accent-foreground-muted"
-        editable={store.ready && !submission.busy}
-        value={body}
-        maxLength={65536}
-        onChangeText={setBody}
-        className="min-h-36 rounded-[20px] bg-grouped-card p-4 text-base text-foreground"
-        style={{ textAlignVertical: "top" }}
-      />
+      <PullRequestDictatedField dictation={dictation}>
+        <TextInput
+          multiline
+          selection={completions.selection}
+          onSelectionChange={(event) => {
+            completions.onSelectionChange(event);
+            dictation.onSelectionChange(event);
+          }}
+          onBlur={completions.onBlur}
+          accessibilityLabel={reviewing ? "Review summary" : "Comment"}
+          placeholder={
+            reviewing
+              ? summaryRequired
+                ? "Summary required to request changes…"
+                : "Summarize your review…"
+              : "Write a comment…"
+          }
+          placeholderTextColorClassName="accent-foreground-muted"
+          editable={store.ready && !submission.busy && !dictation.voice.freezesEditor}
+          value={body}
+          maxLength={65536}
+          onChangeText={setBody}
+          className="min-h-36 rounded-none border-0 bg-transparent p-4 text-base text-foreground"
+          style={{ textAlignVertical: "top" }}
+        />
+      </PullRequestDictatedField>
       {reviewing && store.draft.comments.length ? (
         <View className="gap-2">
           <Text className="text-sm font-t3-medium">

@@ -17,6 +17,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
+import type { useVoiceInputController } from "./useVoiceInputController";
 import type { VoiceComposerPresentation } from "./voiceInputPresentation";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 
@@ -459,5 +460,36 @@ export function ComposerDictationStartAction(props: {
           : props.onStart
       }
     />
+  );
+}
+
+/** The cancel / waveform / finish row a plain text field shows below itself while dictating. */
+export function ComposerDictationRow(props: {
+  readonly voice: ReturnType<typeof useVoiceInputController>;
+  readonly presentation: VoiceComposerPresentation;
+  readonly disabled?: boolean;
+}) {
+  const { voice, presentation } = props;
+  return (
+    <ComposerDictationToolbar showsDictation>
+      <View className="h-11 flex-row items-center">
+        <ComposerDictationCancelAction presentation={presentation} onCancel={voice.cancel} />
+        <ComposerDictationStatus
+          audioLevels={voice.audioLevels}
+          elapsedSeconds={voice.elapsedSeconds}
+          phase={voice.state.phase}
+          presentation={presentation}
+        />
+        <ComposerDictationPrimaryAction
+          state={voice.state}
+          presentation={presentation}
+          isAvailable={voice.isAvailable}
+          disabled={props.disabled}
+          onStart={voice.start}
+          onConfirm={voice.stop}
+          onCancel={voice.cancel}
+        />
+      </View>
+    </ComposerDictationToolbar>
   );
 }
