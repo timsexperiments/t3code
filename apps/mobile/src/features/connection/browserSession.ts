@@ -1,5 +1,7 @@
 import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 const decodeDescriptor = Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor);
 
@@ -50,22 +52,32 @@ export async function checkBrowserSession(input: {
     if (!response.ok) {
       return {
         kind: "unavailable",
-        message: `The environment returned HTTP ${response.status}. Check the host and try again.`,
+        message: m(msg("The environment returned HTTP {status}. Check the host and try again."), {
+          status: response.status,
+        }),
       };
     }
     if (response.url && browserSessionOrigin(response.url) !== input.origin) {
-      return { kind: "unavailable", message: "Sign-in did not return to this environment." };
+      return {
+        kind: "unavailable",
+        message: m(msg("Sign-in did not return to this environment.")),
+      };
     }
     try {
       decodeDescriptor(await response.json());
       return { kind: "ready" };
     } catch {
-      return { kind: "unavailable", message: "This address did not return a T3 Code environment." };
+      return {
+        kind: "unavailable",
+        message: m(msg("This address did not return a T3 Code environment.")),
+      };
     }
   } catch {
     return {
       kind: "unavailable",
-      message: "Could not reach the environment. Check your connection and the host address.",
+      message: m(
+        msg("Could not reach the environment. Check your connection and the host address."),
+      ),
     };
   }
 }

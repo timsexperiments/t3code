@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react-native";
 import { registerProxyAuthRecovery } from "./proxyAuthRecovery";
 import {
   createContext,
@@ -163,6 +164,7 @@ function BrowserSignInSheet(props: {
   readonly origin: string;
   readonly onFinish: (result: SignInResult) => void;
 }) {
+  const gt = useGT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeCheck = useRef<AbortController | null>(null);
@@ -201,19 +203,21 @@ function BrowserSignInSheet(props: {
       setError(result.message);
     } else if (manual) {
       setError(
-        "Complete the website's sign-in below. We'll continue automatically when it finishes.",
+        gt`Complete the website's sign-in below. We'll continue automatically when it finishes.`,
       );
     }
   };
 
   return (
-    <Sheet title="Sign in to environment" onClose={close}>
+    <Sheet title={gt`Sign in to environment`} onClose={close}>
       <View className="flex-1">
         <View className="gap-2 px-4 pb-3 pt-16">
           <AppText selectable>{props.origin}</AppText>
-          <AppText>Sign in below. The connection will continue automatically.</AppText>
+          <AppText>
+            <T>Sign in below. The connection will continue automatically.</T>
+          </AppText>
           {error ? <ErrorBanner message={error} /> : null}
-          <Button label="Check sign-in" loading={busy} onPress={() => void verify(true)} />
+          <Button label={gt`Check sign-in`} loading={busy} onPress={() => void verify(true)} />
         </View>
         <WebView
           source={{ uri: props.origin }}
@@ -226,7 +230,7 @@ function BrowserSignInSheet(props: {
             if (browserSessionOrigin(event.nativeEvent.url) === props.origin) void verify(false);
           }}
           onError={() =>
-            setError("The sign-in page could not load. Check your connection and retry.")
+            setError(gt`The sign-in page could not load. Check your connection and retry.`)
           }
           style={{ flex: 1 }}
         />
@@ -243,6 +247,7 @@ export function EnvironmentBrowserSignIn(props: {
 }) {
   const { signIn, knownOrigins, remember } = useEnvironmentBrowserSession();
   const origin = browserSessionOrigin(props.address);
+  const gt = useGT();
   const [busy, setBusy] = useState(false);
   const known = origin !== null && knownOrigins.has(origin);
   const rememberDetectedOrigin = useEffectEvent(remember);
@@ -267,7 +272,10 @@ export function EnvironmentBrowserSignIn(props: {
       await session.updateBrowserSession(origin, true);
       props.onSignedOut?.();
     } catch {
-      Dialog.alert("Could not sign out", "The website session could not be cleared. Try again.");
+      Dialog.alert(
+        gt`Could not sign out`,
+        gt`The website session could not be cleared. Try again.`,
+      );
     } finally {
       setBusy(false);
     }
@@ -285,7 +293,7 @@ export function EnvironmentBrowserSignIn(props: {
 
   if (!known) {
     return (
-      <Button label="Sign in to environment" loading={busy} onPress={() => void openSignIn()} />
+      <Button label={gt`Sign in to environment`} loading={busy} onPress={() => void openSignIn()} />
     );
   }
 
@@ -293,18 +301,18 @@ export function EnvironmentBrowserSignIn(props: {
     <Menu
       accessible
       accessibilityRole="button"
-      accessibilityLabel="Environment sign-in options"
-      title="Environment sign-in"
+      accessibilityLabel={gt`Environment sign-in options`}
+      title={gt`Environment sign-in`}
       actions={[
         {
           id: "signin",
-          title: "Sign in",
+          title: gt`Sign in`,
           image: "person.crop.circle",
           attributes: { disabled: busy },
         },
         {
           id: "signout",
-          title: "Sign out",
+          title: gt`Sign out`,
           image: "rectangle.portrait.and.arrow.right",
           attributes: { destructive: true, disabled: busy },
         },
@@ -314,17 +322,16 @@ export function EnvironmentBrowserSignIn(props: {
         if (nativeEvent.event === "signin") void openSignIn();
         if (nativeEvent.event === "signout")
           Dialog.confirm({
-            title: "Sign out of environment?",
-            message:
-              "This turns off the connection and clears its sign-in session. Other environments on the same domain may also need to sign in again. Your T3 pairing is kept.",
-            confirmText: "Sign out",
+            title: gt`Sign out of environment?`,
+            message: gt`This turns off the connection and clears its sign-in session. Other environments on the same domain may also need to sign in again. Your T3 pairing is kept.`,
+            confirmText: gt`Sign out`,
             destructive: true,
             onConfirm: () => void clearSession(),
           });
       }}
     >
       <ListRowLayout
-        label="Environment sign-in"
+        label={gt`Environment sign-in`}
         icon="globe"
         disabled={busy}
         accessory={

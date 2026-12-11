@@ -32,8 +32,6 @@ export function usePullRequestDictation(input: {
     ownerKey: input.ownerKey,
     label: input.label,
     readDraftMessage: () => input.value,
-    // Nothing to watch: the input is frozen for the whole recording.
-    subscribeToDraftChanges: () => () => {},
     selection: caret
       ? { start: Math.min(caret.start, length), end: Math.min(caret.end, length) }
       : { start: length, end: length },
