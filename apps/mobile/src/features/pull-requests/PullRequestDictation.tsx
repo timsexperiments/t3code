@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
+import { useMessages } from "gt-react-native";
 import { View, type TextInputSelectionChangeEvent } from "react-native";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import {
+  ComposerDictationButton,
   ComposerDictationError,
-  ComposerDictationRow,
-  ComposerDictationStartAction,
 } from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
@@ -39,12 +39,13 @@ export function usePullRequestDictation(input: {
     onChangeDraftMessage: input.onChangeValue,
     onChangeSelection: setCaret,
   });
-  const presentation = resolveVoiceComposerPresentation(voice.state, voice.elapsedSeconds);
+  const messages = useMessages();
+  const presentation = resolveVoiceComposerPresentation(voice.state, messages);
   return {
     voice,
     presentation,
     disabled: input.disabled,
-    dictating: presentation.statusKind === "active",
+    dictating: voice.isBusy,
     error: voice.state.phase === "error" ? voice.state.error : null,
     onSelectionChange: (event: TextInputSelectionChangeEvent) =>
       setCaret(event.nativeEvent.selection),
@@ -72,23 +73,17 @@ export function PullRequestDictatedField(props: {
   );
 }
 
-/** The mic button, or while dictating, the dictation row filling its parent. */
 export function PullRequestDictationControls(props: { readonly dictation: PullRequestDictation }) {
-  const { voice, presentation, disabled, dictating } = props.dictation;
-  if (!dictating) {
-    return (
-      <ComposerDictationStartAction
-        state={voice.state}
-        isAvailable={voice.isAvailable}
-        disabled={disabled}
-        onStart={voice.start}
-        onCancel={voice.cancel}
-      />
-    );
-  }
+  const { voice, presentation, disabled } = props.dictation;
   return (
-    <View className="min-w-0 flex-1">
-      <ComposerDictationRow voice={voice} presentation={presentation} disabled={disabled} />
-    </View>
+    <ComposerDictationButton
+      state={voice.state}
+      statusLabel={presentation.statusLabel}
+      isAvailable={voice.isAvailable}
+      disabled={disabled}
+      onStart={voice.start}
+      onStop={voice.stop}
+      onCancel={voice.cancel}
+    />
   );
 }

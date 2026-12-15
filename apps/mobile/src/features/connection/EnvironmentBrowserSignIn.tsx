@@ -1,4 +1,5 @@
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
+import type { MessageResolver } from "../../i18n/messages";
 import { registerProxyAuthRecovery } from "./proxyAuthRecovery";
 import {
   createContext,
@@ -41,6 +42,7 @@ async function check(
   origin: string,
   signal?: AbortSignal,
   credentials: "include" | "omit" = "include",
+  resolve?: MessageResolver,
 ) {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -51,6 +53,7 @@ async function check(
     return await checkBrowserSession({
       origin,
       credentials,
+      ...(resolve === undefined ? {} : { resolve }),
       synchronizeCookies: (url) => session.updateBrowserSession(url, false),
       fetch: nativeFetch,
       signal: controller.signal,
@@ -165,6 +168,7 @@ function BrowserSignInSheet(props: {
   readonly onFinish: (result: SignInResult) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeCheck = useRef<AbortController | null>(null);
@@ -192,7 +196,7 @@ function BrowserSignInSheet(props: {
     activeCheck.current = controller;
     setBusy(true);
     setError(null);
-    const result = await check(props.origin, controller.signal);
+    const result = await check(props.origin, controller.signal, "include", m);
     if (closed.current || controller.signal.aborted) return;
     activeCheck.current = null;
     setBusy(false);

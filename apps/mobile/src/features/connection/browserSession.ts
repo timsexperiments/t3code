@@ -1,7 +1,7 @@
 import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react-native";
-import { m } from "../../i18n/messages";
+import { mSource, msg } from "gt-react-native";
+import type { MessageResolver } from "../../i18n/messages";
 
 const decodeDescriptor = Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor);
 
@@ -37,7 +37,9 @@ export async function checkBrowserSession(input: {
   readonly fetch: typeof fetch;
   readonly signal?: AbortSignal;
   readonly credentials?: "include" | "omit";
+  readonly resolve?: MessageResolver;
 }): Promise<BrowserSessionCheck> {
+  const m = input.resolve ?? mSource;
   try {
     if (input.credentials !== "omit") await input.synchronizeCookies(input.origin);
     const response = await input.fetch(`${input.origin}/.well-known/t3/environment`, {

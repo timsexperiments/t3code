@@ -37,7 +37,6 @@ import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggest
 import { usePullRequestCompletions } from "./usePullRequestCompletions";
 import { PullRequestDictationControls, usePullRequestDictation } from "./PullRequestDictation";
 import { ComposerDictationError } from "../voice-input/ComposerDictationControl";
-import { m } from "../../i18n/messages";
 
 export function PullRequestDiscussionScreen({
   route,
@@ -117,7 +116,7 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
       const cause = squashAtomCommandFailure(result);
       setError(
         cause instanceof Error
-          ? (errorDisplayMessage(cause, m) ?? cause.message)
+          ? (errorDisplayMessage(cause, messages) ?? cause.message)
           : gt`The provider could not complete this action.`,
       );
     }
@@ -322,7 +321,6 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
             >
               <ComposerDictationError error={dictation.error} onDismiss={dictation.voice.cancel} />
               <View className="flex-row items-end gap-1">
-                {/* Hidden, not unmounted, so the native input keeps its state while dictating. */}
                 <TextInput
                   accessibilityLabel={gt`Discussion reply`}
                   selection={completions.selection}
@@ -339,7 +337,6 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
                   onChangeText={setBody}
                   editable={!busy && !dictation.voice.freezesEditor}
                   className="max-h-36 min-h-12 min-w-0 flex-1 rounded-[24px] border-0 bg-transparent px-4 py-3 text-base text-foreground"
-                  style={dictation.dictating ? { display: "none" } : undefined}
                 />
                 <PullRequestDictationControls dictation={dictation} />
                 {dictation.dictating ? null : (

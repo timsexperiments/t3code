@@ -26,9 +26,9 @@ import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggest
 import { usePullRequestCompletions } from "./usePullRequestCompletions";
 import { PullRequestDictatedField, usePullRequestDictation } from "./PullRequestDictation";
 import { pullRequestReviewKey } from "@t3tools/client-runtime/pull-request-review-drafts";
-import { m as resolveMessage } from "../../i18n/messages";
 
 function useActionSubmission(params: PullRequestParams) {
+  const resolveMessage = useMessages();
   const navigation = useNavigation();
   const gt = useGT();
   const refreshDetail = useAtomRefresh(composerPullRequests.detail(pullRequestTarget(params)));
