@@ -17,6 +17,7 @@ import type { DeviceStreamStatus } from "@t3tools/client-runtime/device/stream";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";
 import { m, type MessageResolver } from "../../i18n/messages";
+import { iosStreamWebViewOrigin } from "../connection/streamWebViewOrigin";
 
 import {
   deviceStreamBaseUrl,
@@ -75,7 +76,10 @@ export function DeviceStreamWebView({
       key={`${attempt}:${configuration}`}
       ref={ref}
       configuration={configuration}
-      baseUrl={deviceStreamBaseUrl(Platform.OS, props.platform, props.access.httpBase)}
+      baseUrl={
+        iosStreamWebViewOrigin(Platform.OS, props.access) ??
+        deviceStreamBaseUrl(Platform.OS, props.platform, props.access.httpBase)
+      }
       background={props.colors.background}
       onUnauthorized={props.onUnauthorized}
       onInputConnected={props.onInputConnected}

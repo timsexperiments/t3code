@@ -36,6 +36,7 @@ import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import { removeDocumentPickerCacheFiles } from "../../lib/composerImages";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 import { usePreviewStreamAccess } from "../../state/preview";
+import { iosStreamWebViewOrigin } from "../connection/streamWebViewOrigin";
 import { previewPromptText } from "./previewPromptText";
 
 import {
@@ -209,6 +210,10 @@ function AuthorizedPreviewStream({
       {...props}
       ref={ref}
       configuration={configuration}
+      baseUrl={
+        iosStreamWebViewOrigin(Platform.OS, props.access) ??
+        (Platform.OS === "android" ? "https://localhost/" : "file:///")
+      }
       onUnauthorized={() => {
         const refusals = ++unauthorized.current;
         if (refusals >= MAX_REFUSALS) return false;
@@ -237,6 +242,7 @@ function AuthorizedPreviewStream({
 function PreviewStreamDocumentView({
   ref,
   configuration,
+  baseUrl,
   background,
   compact,
   pdfUri,
@@ -252,6 +258,7 @@ function PreviewStreamDocumentView({
   onRecoverProcess,
 }: Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
   readonly configuration: string;
+  readonly baseUrl: string;
   readonly background: string;
   readonly onUnauthorized: () => boolean;
   readonly onRetry: () => void;
@@ -350,7 +357,7 @@ function PreviewStreamDocumentView({
       previewStreamScript,
       gt`Browser viewer stopped unexpectedly.`,
     ),
-    baseUrl: Platform.OS === "android" ? "https://localhost/" : "file:///",
+    baseUrl,
   };
   useImperativeHandle(ref, () => ({
     command,
