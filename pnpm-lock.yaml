@@ -442,6 +442,7 @@ patchedDependencies:
   electron-updater@6.8.9: 1155dbd933faab74ff909296e2f5c7fcddd1aa1d150c42683260e7502a3e9293
   expo-audio@58.0.12: 9fe1f7f6c748f473dd1d1edddbbfeef882e3fabf270101ffa5dcd24909ff6917
   expo-camera@58.0.14: 1764985677bc2215652889506d6505cfed4b3d83b706ce69456cf9865c261c1b
+  expo-dev-launcher@58.0.21: 2c4f3239d87feea2d9564a9e05e041acf534b32c6ecef7d921497e22509d8515
   expo-modules-core@58.1.0: 664c5922b030643a22ce05bb70f7b24565a100a9fdb3881f8693affbe0ba3d99
   expo-network@58.0.5: 159c2d760d1cd5102e95df51c20600111e7a72096ef0daea8215d50cae48bd98
   expo-sharing@58.0.23: e886a75e866008d250bcbab91b8e7ea430a47fd53fbcb9acfec9d6fb47bc4728
@@ -22740,7 +22741,7 @@ snapshots:
   expo-dev-client@58.0.21(861052346dfdd1a6f487b21362f64eab):
     dependencies:
       expo: 58.0.26(21442c6c0c06fd7f99a2e39b76bd3d1b)
-      expo-dev-launcher: 58.0.21(861052346dfdd1a6f487b21362f64eab)
+      expo-dev-launcher: 58.0.21(patch_hash=2c4f3239d87feea2d9564a9e05e041acf534b32c6ecef7d921497e22509d8515)(861052346dfdd1a6f487b21362f64eab)
       expo-dev-menu: 58.0.13(861052346dfdd1a6f487b21362f64eab)
       expo-dev-menu-interface: 58.0.2(861052346dfdd1a6f487b21362f64eab)
       expo-manifests: 58.0.1(861052346dfdd1a6f487b21362f64eab)
@@ -22755,7 +22756,7 @@ snapshots:
       - react-native-webview
       - react-native-worklets
 
-  expo-dev-launcher@58.0.21(861052346dfdd1a6f487b21362f64eab):
+  expo-dev-launcher@58.0.21(patch_hash=2c4f3239d87feea2d9564a9e05e041acf534b32c6ecef7d921497e22509d8515)(861052346dfdd1a6f487b21362f64eab):
     dependencies:
       '@expo/schema-utils': 58.0.3
       expo: 58.0.26(21442c6c0c06fd7f99a2e39b76bd3d1b)
