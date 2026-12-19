@@ -53,6 +53,11 @@ export class AnalyticsDevice extends Context.Reference<{
   defaultValue: () => ({ id: Effect.succeedNone }),
 }) {}
 
+export class ConnectionAnalyticsEnabled extends Context.Reference<boolean>(
+  "@t3tools/client-runtime/platform/capabilities/ConnectionAnalyticsEnabled",
+  { defaultValue: () => true },
+) {}
+
 /**
  * The client's timeline draws history gaps. A thread whose newest turn is too long to load
  * then opens with that turn's prompt, a gap, and its latest rows.

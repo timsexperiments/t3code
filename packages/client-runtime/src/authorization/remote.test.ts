@@ -299,6 +299,29 @@ describe("remote environment authorization", () => {
     }),
   );
 
+  it.effect("sends the RPC ticket without connection analytics when disabled", () =>
+    Effect.gen(function* () {
+      const fetch = recordedFetch(
+        Response.json({ ticket: "ws-ticket", expiresAt: "2026-05-01T12:05:00.000Z" }),
+      );
+      const url = new URL(
+        yield* resolveRemoteWebSocketConnectionUrl({
+          wsBaseUrl: "wss://remote.example.com/",
+          httpBaseUrl: "https://remote.example.com/",
+          bearerToken: "bearer-token",
+          connectionMethod: "direct",
+        }).pipe(
+          provideRemoteHttp(fetch.fetchFn),
+          Effect.provideService(ClientCapabilities.ConnectionAnalyticsEnabled, false),
+          Effect.provideService(ClientCapabilities.AnalyticsDevice, {
+            id: Effect.succeedSome("device-1"),
+          }),
+        ),
+      );
+      expect([...url.searchParams]).toEqual([["wsTicket", "ws-ticket"]]);
+    }),
+  );
+
   it.effect("hedges a hung descriptor request and keeps waiting for a success", () =>
     Effect.gen(function* () {
       const attempts: Array<{

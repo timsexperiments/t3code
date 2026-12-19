@@ -114,6 +114,16 @@ export const appendClientConnectionParams = (
   }
 };
 
+export const addClientConnectionAnalytics = Effect.fnUntraced(function* (
+  url: URL,
+  metadata: AuthClientPresentationMetadata | undefined,
+  method?: ClientConnectionMethod,
+) {
+  if (yield* ClientCapabilities.ConnectionAnalyticsEnabled) {
+    appendClientConnectionParams(url, metadata, method, yield* readClientOwnerParams);
+  }
+});
+
 export const exchangeRemoteDpopAccessToken = Effect.fn(
   "clientRuntime.authorization.exchangeRemoteDpopAccessToken",
 )(function* (input: {
@@ -290,12 +300,7 @@ export const resolveDirectBearerWebSocketConnection = Effect.fn(
   readonly connectionMethod?: ClientConnectionMethod;
 }) {
   const url = rpcSocketUrl(input.wsBaseUrl);
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
+  yield* addClientConnectionAnalytics(url, input.clientMetadata, input.connectionMethod);
   return {
     socketUrl: url.toString(),
     socketHeaders: { authorization: `Bearer ${input.bearerToken}` },
@@ -321,12 +326,7 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
 
   const url = rpcSocketUrl(input.wsBaseUrl);
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
+  yield* addClientConnectionAnalytics(url, input.clientMetadata, input.connectionMethod);
   return url.toString();
 });
 
@@ -377,11 +377,6 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   });
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
   url.searchParams.set("dpop", upgradeProof);
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
+  yield* addClientConnectionAnalytics(url, input.clientMetadata, input.connectionMethod);
   return url.toString();
 });
