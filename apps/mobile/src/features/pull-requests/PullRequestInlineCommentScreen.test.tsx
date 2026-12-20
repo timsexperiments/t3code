@@ -91,6 +91,13 @@ vi.mock("./PullRequestCompletionSuggestions", () => ({
   PullRequestCompletionSuggestions: () => null,
 }));
 vi.mock("./usePullRequestCompletions", () => ({ usePullRequestCompletions: () => ({}) }));
+vi.mock("./PullRequestDictation", () => ({
+  PullRequestDictatedField: ({ children }: { children: ReactNode }) => children,
+  usePullRequestDictation: () => ({
+    voice: { blocksSubmission: false, freezesEditor: false },
+    onSelectionChange: () => {},
+  }),
+}));
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { PullRequestInlineCommentScreen } from "./PullRequestInlineCommentScreen";
