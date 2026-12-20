@@ -2276,13 +2276,6 @@
   "f1717c61ed32a017": "Не удалось загрузить страницу.",
   "c6b699978e3dfc11": "Не удалось загрузить правовые документы",
   "0b069aa27d11360d": "Попробовать снова",
-  "ca49803f0ea85df9": "Диагностика подключения",
-  "529a904149d3529b": [
-    "When the app connects to a computer through ",
-    ["product"],
-    ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
-  ],
-  "ae81653f020635c8": "Отправлять трассировки подключения",
   "16f7045d6e848fd9": "Сбои при запуске",
   "f10fcce752292110": "Reading crash log…",
   "02a6498aa557646c": "Сбоев при запуске нет",

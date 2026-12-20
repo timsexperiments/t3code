@@ -2144,13 +2144,6 @@
   "f1717c61ed32a017": "페이지를 불러올 수 없습니다.",
   "c6b699978e3dfc11": "법적 문서를 불러올 수 없습니다",
   "0b069aa27d11360d": "다시 시도",
-  "ca49803f0ea85df9": "연결 진단",
-  "529a904149d3529b": [
-    "When the app connects to a computer through ",
-    ["product"],
-    ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
-  ],
-  "ae81653f020635c8": "연결 트레이스 보내기",
   "16f7045d6e848fd9": "시작 시 충돌",
   "f10fcce752292110": "Reading crash log…",
   "02a6498aa557646c": "시작 시 충돌 없음",
