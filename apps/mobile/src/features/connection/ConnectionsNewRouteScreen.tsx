@@ -208,11 +208,10 @@ function PairingForm({
     setSubmitError(null);
     setIsSubmitting(true);
     onChangeConnectionPairingUrl(pairingUrl);
+    const probeCode = codeInput || "probe";
     let outcome;
     try {
-      const result = await browserSession.ensureSession(
-        buildPairingUrl(hostInput, codeInput || "probe"),
-      );
+      const result = await browserSession.ensureSession(buildPairingUrl(hostInput, probeCode));
       if (!mountedRef.current) return;
       if (result === "cancelled") {
         setIsSubmitting(false);

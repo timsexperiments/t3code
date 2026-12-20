@@ -272,27 +272,26 @@ export function EnvironmentBrowserSignIn(props: {
 
   const clearSession = async () => {
     setBusy(true);
-    try {
-      await session.updateBrowserSession(origin, true);
-      props.onSignedOut?.();
-    } catch {
-      Dialog.alert(
-        gt`Could not sign out`,
-        gt`The website session could not be cleared. Try again.`,
-      );
-    } finally {
-      setBusy(false);
-    }
+    await Promise.resolve()
+      .then(() => session.updateBrowserSession(origin, true))
+      .then(() => props.onSignedOut?.())
+      .catch(() => {
+        Dialog.alert(
+          gt`Could not sign out`,
+          gt`The website session could not be cleared. Try again.`,
+        );
+      })
+      .finally(() => setBusy(false));
   };
 
   const openSignIn = async () => {
     setBusy(true);
-    try {
-      const result = await signIn(origin);
-      if (result === "ready") props.onSignedIn?.();
-    } finally {
-      setBusy(false);
-    }
+    await Promise.resolve()
+      .then(() => signIn(origin))
+      .then((result) => {
+        if (result === "ready") props.onSignedIn?.();
+      })
+      .finally(() => setBusy(false));
   };
 
   if (!known) {

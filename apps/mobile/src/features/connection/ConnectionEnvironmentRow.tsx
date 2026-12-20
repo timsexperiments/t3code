@@ -117,20 +117,20 @@ export function ConnectionEnvironmentRow(props: {
   const reconnect = async () => {
     if (checkingSession) return;
     setCheckingSession(true);
-    try {
-      if (!props.environment.isRelayManaged) {
-        const result = await browserSession.ensureSession(props.environment.displayUrl);
-        if (result === "cancelled") return;
-      }
-      props.onReconnect(props.environment.environmentId);
-    } catch (error) {
-      Dialog.alert(
-        gt`Could not reconnect`,
-        errorDisplayMessage(error, m) ?? gt`Check the environment and try again.`,
-      );
-    } finally {
-      setCheckingSession(false);
-    }
+    const session = props.environment.isRelayManaged
+      ? Promise.resolve("ready")
+      : browserSession.ensureSession(props.environment.displayUrl);
+    await session
+      .then((result) => {
+        if (result !== "cancelled") props.onReconnect(props.environment.environmentId);
+      })
+      .catch((error) => {
+        Dialog.alert(
+          gt`Could not reconnect`,
+          errorDisplayMessage(error, m) ?? gt`Check the environment and try again.`,
+        );
+      })
+      .finally(() => setCheckingSession(false));
   };
   const toggleLabel = props.opensDetails
     ? gt`Manage ${{ environment: props.environment.environmentLabel }}`
