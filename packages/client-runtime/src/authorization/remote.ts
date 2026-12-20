@@ -44,7 +44,7 @@ const clientMetadataTokenExchangeFields = (
 };
 
 /** Hashes of who is connecting. Only hashes leave the client. */
-export interface ClientOwnerParams {
+interface ClientOwnerParams {
   readonly connect?: string;
   readonly device?: string;
 }
@@ -53,7 +53,7 @@ export interface ClientOwnerParams {
  * Tells the environment, for analytics, which T3 Connect account and device
  * are connecting, so it can count the environment as theirs.
  */
-export const readClientOwnerParams = Effect.gen(function* () {
+const readClientOwnerParams = Effect.gen(function* () {
   const session = yield* Effect.serviceOption(ClientCapabilities.CloudSession);
   const account = Option.isSome(session) ? yield* session.value.identity : Option.none();
   const device = yield* (yield* ClientCapabilities.AnalyticsDevice).id;
@@ -63,7 +63,7 @@ export const readClientOwnerParams = Effect.gen(function* () {
   } satisfies ClientOwnerParams;
 });
 
-export const appendClientConnectionParams = (
+const appendClientConnectionParams = (
   url: URL,
   clientMetadata: AuthClientPresentationMetadata | undefined,
   connectionMethod?: ClientConnectionMethod,
