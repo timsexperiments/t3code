@@ -112,7 +112,10 @@ const layerCapabilities = Layer.effectContext(
           bearerToken: Effect.succeedNone,
         }),
       ),
-      Context.add(ClientCapabilities.ConnectionAnalyticsEnabled, false),
+      Context.add(ClientCapabilities.AnalyticsDevice, {
+        enabled: () => false,
+        id: Effect.succeedNone,
+      }),
       Context.add(
         ClientCapabilities.RelayDeviceIdentity,
         ClientCapabilities.RelayDeviceIdentity.of({
