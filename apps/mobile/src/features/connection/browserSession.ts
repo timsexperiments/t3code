@@ -1,4 +1,4 @@
-import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-react-native";
 import type { MessageResolver } from "../../i18n/messages";
