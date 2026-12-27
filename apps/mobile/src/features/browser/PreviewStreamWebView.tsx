@@ -605,6 +605,7 @@ function PreviewStreamDocumentView({
                   onPress={() =>
                     command({
                       type: "dialog",
+                      dialogId: control.dialog?.dialogId,
                       accept: false,
                       authChallengeId: control.dialog?.authChallengeId,
                     })
@@ -616,6 +617,7 @@ function PreviewStreamDocumentView({
                   onPress={() =>
                     command({
                       type: "dialog",
+                      dialogId: control.dialog?.dialogId,
                       accept: true,
                       ...(control.dialog?.type === "prompt" ? { promptText } : {}),
                       ...(control.dialog?.type === "auth"
