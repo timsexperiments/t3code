@@ -372,7 +372,7 @@ describe("document preview contents", () => {
     );
   });
 
-  it("shows the chosen entry of an RTF drop-down form field that caches no result", () => {
+  it("shows the choice of an RTF drop-down or check box form field that caches no result", () => {
     const field = (form: string, result: string) =>
       String.raw`{\field{\*\fldinst { FORMDROPDOWN {\*\formfield{\fftype2${form}}}}}{\fldrslt ${result}}}`;
     const html = (source: string) => {
@@ -392,6 +392,17 @@ describe("document preview contents", () => {
     ).toBe(
       "<p data-rtf-whitespace>Colour Grün, size Large, cached <strong>New</strong>, hidden end<br></p>",
     );
+    const box = (state: string) =>
+      String.raw`{\field{\*\fldinst FORMCHECKBOX {\*\formfield{\fftype1${state}}}}{\fldrslt }}`;
+    expect(
+      html(
+        [
+          `Paid ${box(String.raw`\ffres1\ffdefres0`)}`,
+          `sent ${box(String.raw`\ffres0\ffdefres1`)}`,
+          `default ${box(String.raw`\ffres25\ffdefres1`)}${box("")}`,
+        ].join(", "),
+      ),
+    ).toBe("<p data-rtf-whitespace>Paid ☒, sent ☐, default ☒☐<br></p>");
     // A damaged length in the cached result is reported, as it is outside a drop-down field.
     expect(() => html(field(String.raw`\ffres0{\*\ffl Red}`, String.raw`\bin-6 `))).toThrow(
       expect.objectContaining({ code: "rtf-binary-data" }),
@@ -458,6 +469,22 @@ describe("document preview contents", () => {
     }
   });
 
+  it("keeps text boxes saved by Word versions before 97 in RTF previews", () => {
+    // Before Word 97, a text box is a drawing object alone, without a \shp shape around it.
+    const box = String.raw`{\*\do\dobxcolumn\dobypara\dodhgt8192\dptxbx\dptxbxmar36{\dptxbxtext \pard\plain \f4 Output\par 8 \tab 1\par }\dpx0\dpy0\dpxsize3780\dpysize1440\dplinehollow}`;
+    const result = openRtf(bytes(String.raw`{\rtf1 Before\par ${box}After\par}`));
+    if (result.type !== "document") throw new Error("Expected document");
+    expect(result.pages[0]!.html).toBe(
+      "<p data-rtf-whitespace>Before<br>Output<br>8 \t1<br>After<br></p>",
+    );
+    // Later versions repeat a shape as a drawing object for older readers; it still shows once.
+    const shape = openRtf(
+      bytes(String.raw`{\rtf1 {\shp{\*\shpinst{\shptxt Output\par}}{\shprslt${box}}}After\par}`),
+    );
+    if (shape.type !== "document") throw new Error("Expected document");
+    expect(shape.pages[0]!.html).toBe("<p data-rtf-whitespace>Output<br>After<br></p>");
+  });
+
   it("keeps a UTF-8 U+FEFF that starts a formatted run", () => {
     for (const source of [
       String.raw`{\rtf1\ansi\ansicpg65001 A{\b \'ef\'bb\'bfB}}`,
@@ -494,6 +521,15 @@ describe("document preview contents", () => {
           metadata: { language_info: { name: "python" } },
           cells: [
             { cell_type: "markdown", source: ["# Results"] },
+            {
+              cell_type: "markdown",
+              source: ["![plot](attachment:plot.png)"],
+              attachments: {
+                "plot.png": { "image/png": ["iVBORw0KGgoAAAAN\n", "SUhEUgAAAAIAAAAB"] },
+                "damaged.png": { "image/png": "not base64" },
+                "large.png": { "image/png": "a".repeat(4 * 1024 * 1024 + 4) },
+              },
+            },
             {
               cell_type: "code",
               source: ["print(42)"],
@@ -598,6 +634,12 @@ describe("document preview contents", () => {
       language: "python",
       cells: [
         { kind: "markdown", source: "# Results", outputs: [] },
+        {
+          kind: "markdown",
+          source: "![plot](attachment:plot.png)",
+          images: new Map([["plot.png", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAAB"]]),
+          outputs: [],
+        },
         {
           kind: "code",
           source: "print(42)",
@@ -1756,8 +1798,9 @@ describe("document preview contents", () => {
     expect((await book.page(1)).title).toBe("Leaf Plants");
   });
 
-  it("keeps the spaces Inkscape preserves on SVG text in EPUB pages", async () => {
+  it("keeps the SVG attributes Inkscape and Cairo text needs in EPUB pages", async () => {
     // Inkscape marks each text element, not the drawing, with xml:space="preserve".
+    // Cairo puts each letter above its symbol's origin, so only overflow="visible" shows it.
     const archive = new JSZip()
       .file(
         "META-INF/container.xml",
@@ -1769,12 +1812,14 @@ describe("document preview contents", () => {
       )
       .file(
         "a.xhtml",
-        `<html xmlns="http://www.w3.org/1999/xhtml"><body><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 20"><text xml:space="preserve" x="0" y="15"><tspan x="0" y="15">Total:    42</tspan></text></svg></body></html>`,
+        `<html xmlns="http://www.w3.org/1999/xhtml"><body><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 20"><text xml:space="preserve" x="0" y="15"><tspan x="0" y="15">Total:    42</tspan></text><symbol overflow="visible" id="glyph0-1"><path d="M 1 -6 L 7 0 Z"/></symbol></svg></body></html>`,
       );
     const book = await openEpub(archive);
-    expect((await book.page(0)).html).toContain(
+    const { html } = await book.page(0);
+    expect(html).toContain(
       '<text x="0" y="15" xml:space="preserve"><tspan x="0" y="15">Total:    42</tspan></text>',
     );
+    expect(html).toContain('<symbol id="glyph0-1" overflow="visible">');
   });
 
   it("names an EPUB chapter from the alt text of an image heading", async () => {
