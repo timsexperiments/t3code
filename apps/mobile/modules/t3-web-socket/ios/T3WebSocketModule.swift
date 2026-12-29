@@ -87,6 +87,7 @@ public final class T3WebSocketModule: Module {
 
   private func makeSession() -> URLSession {
     let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = .shared
     // Dev clients register URLProtocol classes that intercept the upgrade and drop the socket.
     configuration.protocolClasses = []
     return URLSession(configuration: configuration, delegate: SessionDelegate(module: self), delegateQueue: delegateQueue)
