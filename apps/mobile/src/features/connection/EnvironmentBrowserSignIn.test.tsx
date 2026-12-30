@@ -55,11 +55,13 @@ import {
   EnvironmentBrowserSessionProvider,
   EnvironmentBrowserSignIn,
   useEnvironmentBrowserSession,
+  useReconnectWithBrowserSession,
 } from "./EnvironmentBrowserSignIn";
 
 function Harness(props: { expandedAddress?: string; connectionFailed?: boolean }) {
   const [inspect, setInspect] = useState(false);
   const { ensureSession } = useEnvironmentBrowserSession();
+  const { reconnect, checkingSession } = useReconnectWithBrowserSession();
   const [result, setResult] = useState("not connected");
   return (
     <>
@@ -69,6 +71,14 @@ function Harness(props: { expandedAddress?: string; connectionFailed?: boolean }
         }}
       >
         Connect
+      </button>
+      <button
+        disabled={checkingSession}
+        onClick={() => {
+          void reconnect("https://host.example.test", () => setResult("reconnected"));
+        }}
+      >
+        Reconnect
       </button>
       <output>{result}</output>
       <button onClick={() => setInspect(true)}>Inspect environment</button>
@@ -151,6 +161,24 @@ it("cancels a pending login without continuing the connection", async () => {
   await act(async () => button(screen.container, "Cancel sign-in").click());
   expect(screen.container.querySelector("output")?.textContent).toBe("cancelled");
   expect(screen.container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("reconnects a saved environment only after browser sign-in succeeds", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(new Response("Login", { headers: { "content-type": "text/html" } }))
+    .mockResolvedValueOnce(new Response("Login", { headers: { "content-type": "text/html" } }))
+    .mockResolvedValue(Response.json(descriptor));
+  vi.stubGlobal("fetch", fetch);
+  using screen = setup();
+  await act(async () => button(screen.container, "Reconnect").click());
+  expect(button(screen.container, "Reconnect").disabled).toBe(true);
+  await act(async () => button(screen.container, "Cancel sign-in").click());
+  expect(screen.container.querySelector("output")?.textContent).toBe("not connected");
+  expect(button(screen.container, "Reconnect").disabled).toBe(false);
+  await act(async () => button(screen.container, "Reconnect").click());
+  await act(async () => button(screen.container, "Finish website sign-in").click());
+  expect(screen.container.querySelector("output")?.textContent).toBe("reconnected");
 });
 
 it("ignores verification that finishes after the user cancelled", async () => {

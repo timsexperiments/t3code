@@ -1,4 +1,7 @@
-import { EnvironmentBrowserSignIn, useEnvironmentBrowserSession } from "./EnvironmentBrowserSignIn";
+import {
+  EnvironmentBrowserSignIn,
+  useReconnectWithBrowserSession,
+} from "./EnvironmentBrowserSignIn";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -52,7 +55,6 @@ function connectionStatusLabel(
 export function ConnectionEnvironmentRow(props: {
   readonly environment: ConnectedEnvironmentSummary;
   readonly expanded: boolean;
-  readonly opensDetails?: boolean;
   readonly onToggle: () => void;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
@@ -65,8 +67,7 @@ export function ConnectionEnvironmentRow(props: {
     updates: { readonly displayUrl: string },
   ) => Promise<AtomCommandResult<unknown, unknown>>;
 }) {
-  const browserSession = useEnvironmentBrowserSession();
-  const [checkingSession, setCheckingSession] = useState(false);
+  const { checkingSession, reconnect } = useReconnectWithBrowserSession();
   const gt = useGT();
   const m = useMessages();
   const [localUrl, setLocalUrl] = useState(props.environment.displayUrl);
@@ -115,29 +116,13 @@ export function ConnectionEnvironmentRow(props: {
     );
   };
 
-  const reconnect = async () => {
-    if (checkingSession) return;
-    setCheckingSession(true);
-    const session = props.environment.isRelayManaged
-      ? Promise.resolve("ready")
-      : browserSession.ensureSession(props.environment.displayUrl);
-    await session
-      .then((result) => {
-        if (result !== "cancelled") props.onReconnect(props.environment.environmentId);
-      })
-      .catch((error) => {
-        Dialog.alert(
-          gt`Could not reconnect`,
-          errorDisplayMessage(error, m) ?? gt`Check the environment and try again.`,
-        );
-      })
-      .finally(() => setCheckingSession(false));
-  };
-  const toggleLabel = props.opensDetails
-    ? gt`Manage ${{ environment: props.environment.environmentLabel }}`
-    : props.expanded
-      ? gt`Collapse details for ${{ environment: props.environment.environmentLabel }}`
-      : gt`Expand details for ${{ environment: props.environment.environmentLabel }}`;
+  const reconnectEnvironment = () =>
+    void reconnect(props.environment.isRelayManaged ? null : props.environment.displayUrl, () =>
+      props.onReconnect(props.environment.environmentId),
+    );
+  const toggleLabel = props.expanded
+    ? gt`Collapse details for ${{ environment: props.environment.environmentLabel }}`
+    : gt`Expand details for ${{ environment: props.environment.environmentLabel }}`;
 
   return (
     <View className="bg-grouped-card">
@@ -234,7 +219,6 @@ export function ConnectionEnvironmentRow(props: {
           </Pressable>
         ) : null}
 
-        {props.opensDetails ? <View className="h-6 w-px bg-icon-muted opacity-60" /> : null}
         <ThemedSwitch
           accessibilityLabel={gt`Enable ${{ environment: props.environment.environmentLabel }}`}
           style={{ alignSelf: "center" }}
@@ -242,28 +226,26 @@ export function ConnectionEnvironmentRow(props: {
           onValueChange={(next) => props.onSetEnabled(props.environment.environmentId, next)}
           value={enabled}
         />
-        {!props.opensDetails ? (
-          <Pressable
-            accessible={false}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            onPress={props.onToggle}
-            style={{
-              minWidth: 44,
-              minHeight: 44,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <SymbolView
-              name="chevron.down"
-              size={12}
-              tintColorClassName="accent-icon-subtle"
-              type="monochrome"
-              style={{ transform: [{ rotate: props.expanded ? "180deg" : "0deg" }] }}
-            />
-          </Pressable>
-        ) : null}
+        <Pressable
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onPress={props.onToggle}
+          style={{
+            minWidth: 44,
+            minHeight: 44,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <SymbolView
+            name="chevron.down"
+            size={12}
+            tintColorClassName="accent-icon-subtle"
+            type="monochrome"
+            style={{ transform: [{ rotate: props.expanded ? "180deg" : "0deg" }] }}
+          />
+        </Pressable>
       </View>
 
       {/* Opens in place without a resize or fade: those animations held the details back for
@@ -325,7 +307,7 @@ export function ConnectionEnvironmentRow(props: {
                 icon="arrow.clockwise"
                 variant="tonal"
                 disabled={!enabled || checkingSession}
-                onPress={() => void reconnect()}
+                onPress={reconnectEnvironment}
               />
               <IconButton
                 accessibilityLabel={gt`Remove environment`}
@@ -359,7 +341,7 @@ export function ConnectionEnvironmentRow(props: {
                 accessibilityState={{ disabled: !enabled || checkingSession }}
                 className="h-[42px] w-[42px] items-center justify-center rounded-[14px] border border-input-border bg-input active:opacity-70 disabled:opacity-40"
                 disabled={!enabled || checkingSession}
-                onPress={() => void reconnect()}
+                onPress={reconnectEnvironment}
               >
                 <SymbolView
                   name="arrow.clockwise"

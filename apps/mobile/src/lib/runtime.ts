@@ -3,6 +3,7 @@ import { fetch as nativeFetch } from "expo/fetch";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import { Platform } from "react-native";
 
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 
@@ -12,6 +13,7 @@ import { resolveCloudPublicConfig } from "../features/cloud/publicConfig";
 import * as NativeWebSocket from "../native/nativeWebSocket";
 import * as Persistence from "../persistence/layer";
 import { disposeOnFoundationReplace, type FoundationHotModule } from "./foundation-fast-refresh";
+import { liveFetch } from "./liveFetch";
 import { isProtectedDataAvailableSync, whenProtectedDataAvailable } from "./protectedData";
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
@@ -20,7 +22,9 @@ function configuredRelayUrl(): string {
   return resolveCloudPublicConfig().relay.url ?? "http://relay.invalid";
 }
 
-const layerHttpClient = layerRemoteHttpClient(withProxyAuthRecovery(fetch, nativeFetch));
+const layerHttpClient = layerRemoteHttpClient(
+  Platform.OS === "ios" ? withProxyAuthRecovery(liveFetch, nativeFetch) : liveFetch,
+);
 
 type RuntimeLayerSource =
   | ReturnType<typeof ManagedRelayLayer.layer>

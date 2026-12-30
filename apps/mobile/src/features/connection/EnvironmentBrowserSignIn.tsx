@@ -1,3 +1,4 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT, useMessages } from "gt-react-native";
 import type { MessageResolver } from "../../i18n/messages";
 import { registerProxyAuthRecovery } from "./proxyAuthRecovery";
@@ -62,6 +63,38 @@ async function check(
     clearTimeout(timeout);
     signal?.removeEventListener("abort", abort);
   }
+}
+
+export function useReconnectWithBrowserSession() {
+  const { ensureSession } = useEnvironmentBrowserSession();
+  const gt = useGT();
+  const m = useMessages();
+  const pending = useRef(false);
+  const [checkingSession, setCheckingSession] = useState(false);
+
+  const reconnect = async (address: string | null, onReady: () => void) => {
+    if (pending.current) return;
+    if (address === null) {
+      onReady();
+      return;
+    }
+
+    pending.current = true;
+    setCheckingSession(true);
+    try {
+      if ((await ensureSession(address)) === "ready") onReady();
+    } catch (error) {
+      Dialog.alert(
+        gt`Could not reconnect`,
+        errorDisplayMessage(error, m) ?? gt`Check the environment and try again.`,
+      );
+    } finally {
+      pending.current = false;
+      setCheckingSession(false);
+    }
+  };
+
+  return { checkingSession, reconnect };
 }
 
 interface PendingSignIn {
