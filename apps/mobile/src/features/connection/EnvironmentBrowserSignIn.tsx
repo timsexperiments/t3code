@@ -81,17 +81,20 @@ export function useReconnectWithBrowserSession() {
 
     pending.current = true;
     setCheckingSession(true);
-    try {
-      if ((await ensureSession(address)) === "ready") onReady();
-    } catch (error) {
-      Dialog.alert(
-        gt`Could not reconnect`,
-        errorDisplayMessage(error, m) ?? gt`Check the environment and try again.`,
-      );
-    } finally {
-      pending.current = false;
-      setCheckingSession(false);
-    }
+    await ensureSession(address)
+      .then((result) => {
+        if (result === "ready") onReady();
+      })
+      .catch((error: unknown) => {
+        Dialog.alert(
+          gt`Could not reconnect`,
+          errorDisplayMessage(error, m) ?? gt`Check the environment and try again.`,
+        );
+      })
+      .finally(() => {
+        pending.current = false;
+        setCheckingSession(false);
+      });
   };
 
   return { checkingSession, reconnect };
